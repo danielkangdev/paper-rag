@@ -1,0 +1,103 @@
+{
+  "created_at": "2026-12-08T03:49:16",
+  "embedding": "BAAI/bge-small-en-v1.5",
+  "incremental": {
+    "cold": {
+      "seconds": 2.66,
+      "documents": 17,
+      "indexed": 17,
+      "skipped": 0,
+      "embedded": 56,
+      "reused": 0,
+      "chunks_written": 56
+    },
+    "unchanged": {
+      "seconds": 0.28,
+      "documents": 17,
+      "indexed": 0,
+      "skipped": 17,
+      "embedded": 0,
+      "reused": 0,
+      "chunks_written": 0
+    },
+    "edited": {
+      "seconds": 0.63,
+      "documents": 17,
+      "indexed": 5,
+      "skipped": 12,
+      "embedded": 5,
+      "reused": 13,
+      "chunks_written": 18,
+      "edited_documents": [
+        "engineering/database-failover-runbook.md",
+        "engineering/payments-service-design.md",
+        "finance/vendor-contracts-summary.txt",
+        "general/travel-policy.txt",
+        "hr/personnel-records-policy.md"
+      ]
+    },
+    "full_rebuild": {
+      "seconds": 1.75,
+      "documents": 17,
+      "indexed": 17,
+      "skipped": 0,
+      "embedded": 56,
+      "reused": 0,
+      "chunks_written": 56
+    }
+  },
+  "faults": {
+    "trials": 102,
+    "during_ok": 102,
+    "recovered": 102,
+    "by_fault": {
+      "embed": {
+        "trials": 17,
+        "during_ok": 17,
+        "recovered": 17,
+        "repair_p50_ms": 114.6
+      },
+      "upsert": {
+        "trials": 17,
+        "during_ok": 17,
+        "recovered": 17,
+        "repair_p50_ms": 128.6
+      },
+      "crash_before_flip": {
+        "trials": 17,
+        "during_ok": 17,
+        "recovered": 17,
+        "repair_p50_ms": 71.3
+      },
+      "cleanup": {
+        "trials": 17,
+        "during_ok": 17,
+        "recovered": 17,
+        "repair_p50_ms": 33.7
+      },
+      "delete": {
+        "trials": 17,
+        "during_ok": 17,
+        "recovered": 17,
+        "repair_p50_ms": 90.1
+      },
+      "acl_payload": {
+        "trials": 17,
+        "during_ok": 17,
+        "recovered": 17,
+        "repair_p50_ms": 57.7
+      }
+    },
+    "failures": []
+  },
+  "final_consistency": {
+    "consistent": true,
+    "documents": 17,
+    "readable_chunks": 56,
+    "points": 56,
+    "missing_vectors": 0,
+    "orphan_vectors": 0,
+    "payload_drift": 0,
+    "unfinished_documents": []
+  }
+}

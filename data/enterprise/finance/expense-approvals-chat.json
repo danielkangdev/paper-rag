@@ -1,0 +1,8 @@
+{"type": "chat", "channel": "#finance-ops", "title": "Finance Ops Channel",
+ "source_url": "https://chat.quillon.example/finance-ops",
+ "messages": [
+  {"ts": "2026-11-03T09:12", "user": "maria", "text": "Do software subscriptions above 2000 USD per year still need procurement review?"},
+  {"ts": "2026-11-03T09:20", "user": "tom", "text": "Yes. Anything above 2000 USD per year goes through procurement, and above 25000 USD also needs the CFO."},
+  {"ts": "2026-11-04T10:02", "user": "carol", "text": "Reminder: the Q4 expense submission deadline is December 15 so we can close the books on time."},
+  {"ts": "2026-11-04T10:05", "user": "tom", "text": "Corporate card limits are being lowered to 5000 USD per month for non-executives starting December."}
+ ]}

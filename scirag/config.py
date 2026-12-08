@@ -23,6 +23,7 @@ class Paths(BaseModel):
     data_dir: str = "./data"
     pdf_dir: str = "./data/pdfs"
     sqlite_path: str = "./data/scirag.sqlite"
+    import_dir: str = "./data/imports"
 
 
 class Embedding(BaseModel):
@@ -88,6 +89,12 @@ class Security(BaseModel):
     allow_writes: bool = False
 
 
+class Auth(BaseModel):
+    # false: requests without a key are anonymous (public documents only).
+    # true:  every API / MCP request needs a valid key.
+    required: bool = False
+
+
 class Settings(BaseModel):
     paths: Paths = Field(default_factory=Paths)
     embedding: Embedding = Field(default_factory=Embedding)
@@ -99,6 +106,7 @@ class Settings(BaseModel):
     qa: QA = Field(default_factory=QA)
     llm: LLM = Field(default_factory=LLM)
     security: Security = Field(default_factory=Security)
+    auth: Auth = Field(default_factory=Auth)
 
     def resolve(self, p: str) -> Path:
         path = Path(p)

@@ -8,3 +8,7 @@ paper-rag-agent-main
 **/__pycache__
 .pytest_cache
 .ruff_cache
+data/_backup*
+PLAN.md
+INTERVIEW_NOTES.md
+eval/results/*.log

@@ -1,0 +1,10 @@
+Vendor Contracts Summary
+
+CLOUD
+The cloud provider contract has a committed spend of 24 million USD over three years with a 12 percent discount, renewing in August 2027.
+
+OBSERVABILITY
+The observability vendor contract costs 900 thousand USD per year and is up for renegotiation in March 2027.
+
+PAYMENTS PROCESSING
+The card processor charges 1.9 percent plus 0.10 USD per transaction; the volume tier drops to 1.7 percent above 500 million USD per year.

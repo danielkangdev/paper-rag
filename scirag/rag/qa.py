@@ -28,7 +28,8 @@ def _citation_payload(evidence: list[Hit], indices: list[int]) -> list[dict]:
         if 1 <= i <= len(evidence):
             h = evidence[i - 1]
             out.append({"tag": f"E{i}", "label": h.cite_label(), "chunk_id": h.chunk_id,
-                        "paper_id": h.paper_id, "title": h.title, "section": h.section, "page": h.page})
+                        "paper_id": h.paper_id, "title": h.title, "section": h.section, "page": h.page,
+                        "version": h.version, "source_url": h.source_url})
     return out
 
 
@@ -47,10 +48,11 @@ def answer(
     abstain: bool = True,
     check_citations: bool = True,
     chat_fn: ChatFn | None = None,
+    principals: frozenset[str] | None = frozenset({"public"}),
 ) -> dict:
     s = get_settings()
     t0 = time.perf_counter()
-    res = search(question, mode="hybrid_rerank", top_k=top_k)
+    res = search(question, mode="hybrid_rerank", top_k=top_k, principals=principals)
     degraded = list(res.degraded)
     a = s.abstain
     decision = abstention.decide(

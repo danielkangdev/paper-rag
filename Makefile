@@ -1,7 +1,7 @@
 API ?= http://localhost:8000
 PY ?= python
 
-.PHONY: demo up down install test lint ingest ablation answer-eval readme
+.PHONY: demo up down install test lint ingest enterprise reconcile ablation answer-eval acl-eval lifecycle-eval readme
 
 # docker compose up -d, then: ingest 5 papers through the API and ask one question.
 # (Without make: run the two commands below by hand.)
@@ -27,8 +27,20 @@ test:
 ingest:
 	scirag ingest --file data/corpus.txt
 
+enterprise:
+	scirag import data/enterprise --manifest data/enterprise/manifest.yaml
+
+reconcile:
+	scirag reconcile --repair
+
 ablation:
 	$(PY) -m scirag.eval.run_ablation
+
+acl-eval:
+	$(PY) -m scirag.eval.run_acl_eval
+
+lifecycle-eval:
+	$(PY) -m scirag.eval.run_lifecycle_eval
 
 answer-eval:
 	$(PY) -m scirag.eval.run_answer_eval

@@ -1,0 +1,13 @@
+{"type": "meeting", "title": "Company All-Hands", "date": "2026-11-14",
+ "source_url": "https://docs.quillon.example/meetings/all-hands-2026-11",
+ "attendees": ["CEO", "CTO", "Head of People"],
+ "agenda": [
+  {"topic": "Company update", "notes": [
+    {"speaker": "CEO", "text": "We signed three new enterprise customers this quarter and opened the Singapore office."},
+    {"speaker": "CEO", "text": "The company offsite will be held in Lisbon in April."}]},
+  {"topic": "Product roadmap", "notes": [
+    {"speaker": "CTO", "text": "Instant payouts launch to all merchants in January after the pilot with forty merchants."},
+    {"speaker": "CTO", "text": "The mobile app redesign ships in February."}]},
+  {"topic": "Questions", "notes": [
+    {"speaker": "Head of People", "text": "The annual engagement survey opens on December 1 and closes on December 12."}]}
+ ]}

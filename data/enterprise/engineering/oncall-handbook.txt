@@ -1,0 +1,10 @@
+Engineering On-Call Handbook
+
+ROTATION
+Each team runs a weekly on-call rotation that starts on Monday at 10:00. The secondary on-call covers when the primary does not acknowledge a page within ten minutes.
+
+SEVERITIES
+Severity one means customer payments are failing; severity two means a degraded feature with a workaround; severity three is anything that can wait for business hours.
+
+COMPENSATION
+On-call engineers receive a stipend of 400 USD per week of primary on-call and can take a recovery day after any night page that lasted more than two hours.

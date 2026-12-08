@@ -1,10 +1,13 @@
 """Retrieval ablation over the four modes on the answerable golden questions.
 
-    python -m scirag.eval.run_ablation [--golden eval/golden.jsonl] [--k 10]
+    python -m scirag.eval.run_ablation [--golden eval/golden.jsonl] [--k 10] [--user frank]
 
 Writes eval/results/ablation_<date>.json and .md. Reports Recall@5, Recall@10,
 MRR, nDCG@10, p50/p95 latency per mode, and a paired bootstrap 95% CI
 (1,000 resamples) for the Recall@10 gain of hybrid_rerank over dense.
+
+``--user`` runs every query with that user's principals (default: anonymous, public
+documents only), to check that access filtering does not change retrieval quality.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ import argparse
 import datetime as dt
 import json
 import logging
+import sys
 from pathlib import Path
 
 from .. import runtime
@@ -25,11 +29,11 @@ from .report import write_ablation_markdown
 RESULTS_DIR = PROJECT_ROOT / "eval" / "results"
 
 
-def evaluate_mode(mode: str, items, k: int) -> dict:
-    search(items[0].question, mode=mode, top_k=k)  # warm-up: model loading is not query latency
+def evaluate_mode(mode: str, items, k: int, principals=frozenset({"public"})) -> dict:
+    search(items[0].question, mode=mode, top_k=k, principals=principals)  # warm-up: model loading
     per_q = []
     for it in items:
-        res = search(it.question, mode=mode, top_k=k)
+        res = search(it.question, mode=mode, top_k=k, principals=principals)
         hits = [evidence_hit_vector(h.paper_id, h.text, it.evidence) for h in res.hits]
         n = len(it.evidence)
         per_q.append({
@@ -63,12 +67,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--k", type=int, default=10)
     ap.add_argument("--modes", nargs="*", default=list(MODES))
     ap.add_argument("--tag", default="")
+    ap.add_argument("--user", default=None, help="run as this user (default: anonymous)")
     args = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     s = get_settings()
     items = [it for it in load_golden(args.golden) if it.answerable and it.evidence]
     counts = runtime.sqlite_store().counts()
-    results = {m: evaluate_mode(m, items, args.k) for m in args.modes}
+    principals = frozenset({"public"})
+    if args.user:
+        from ..auth import identity_for_user
+
+        principals = identity_for_user(args.user).principals
+    results = {m: evaluate_mode(m, items, args.k, principals) for m in args.modes}
 
     out = {
         "created_at": dt.datetime.now().isoformat(timespec="seconds"),
@@ -77,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         "n_questions": len(items),
         "n_evidence": sum(len(it.evidence) for it in items),
         "corpus": {"papers": counts["paper"], "chunks": counts["chunk"]},
+        "caller": {"user": args.user or "anonymous", "principals": sorted(principals)},
         "config": {
             "embedding": s.embedding.model_name if s.embedding.provider != "hash" else "hash",
             "reranker": s.reranker.model_name if s.reranker.provider != "lexical" else "lexical",

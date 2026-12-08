@@ -119,11 +119,59 @@ def update_readme() -> None:
     if abl and caps:
         text = _inject(text, "cap", cap_comparison(json.loads(caps[-1].read_text(encoding="utf-8")),
                                                    abl[0], caps[-1].name))
+    reg = regression_table()
+    if reg:
+        text = _inject(text, "regression", reg)
+    acl = latest("acl_eval")
+    if acl:
+        from .run_acl_eval import render as render_acl
+
+        text = _inject(text, "acl", render_acl(acl[0], acl[1]))
+    srv = latest("server_filter")
+    if srv:
+        d = srv[0]
+        cells = " | ".join(f"{k}: {v['p50']} / {v['p95']} ms" for k, v in d["dense_search_ms"].items())
+        text = _inject(text, "server-filter", (
+            f"Dense search p50 / p95, {d['queries']} queries x {d['repeats']}, HTTP included: {cells}. "
+            f"Filtered results identical to the embedded mode: {d['filtered_results_equal_embedded_mode']}. "
+            f"Source: `eval/results/{srv[1]}`."))
+    life = latest("lifecycle_eval")
+    if life:
+        from .run_lifecycle_eval import render as render_life
+
+        text = _inject(text, "lifecycle", render_life(life[0], life[1]))
     cal_path = RESULTS_DIR / "abstain_calibration.json"
     if cal_path.exists():
         cal = json.loads(cal_path.read_text(encoding="utf-8"))
         text = _inject(text, "abstain", calibration_summary(cal))
     README.write_text(text, encoding="utf-8")
+
+
+def regression_table() -> str | None:
+    """The original ablation vs. the same benchmark after the knowledge-infrastructure upgrade."""
+    base = latest("ablation")
+    found = []
+    for label, tag in (("after upgrade, anonymous caller", "post_upgrade"),
+                       ("+ 17 enterprise docs, 5-group user", "acl_full_access_user")):
+        files = sorted(RESULTS_DIR.glob(f"ablation_*_{tag}.json"))
+        if files:
+            found.append((label, json.loads(files[-1].read_text(encoding="utf-8")), files[-1].name))
+    if not base or not found:
+        return None
+    b = base[0]
+    lines = ["| Mode | Run | Recall@10 | MRR | nDCG@10 | Same top-10 as original | p50 ms |",
+             "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+    for mode, bm in b["modes"].items():
+        lines.append(f"| `{mode}` | original ({b['corpus']['chunks']} chunks) | {bm['recall@10']:.3f} | "
+                     f"{bm['mrr']:.3f} | {bm['ndcg@10']:.3f} | | {bm['latency_p50_ms']:.0f} |")
+        for label, r, _ in found:
+            rm = r["modes"][mode]
+            same = sum(x["top_chunks"] == y["top_chunks"] for x, y in zip(bm["per_question"], rm["per_question"]))
+            lines.append(f"| | {label} ({r['corpus']['chunks']} chunks) | {rm['recall@10']:.3f} | {rm['mrr']:.3f} | "
+                         f"{rm['ndcg@10']:.3f} | {same}/{len(bm['per_question'])} | {rm['latency_p50_ms']:.0f} |")
+    srcs = ", ".join(f"`eval/results/{f}`" for _, _, f in found)
+    lines += ["", f"Sources: `eval/results/{b['_file']}`, {srcs}."]
+    return "\n".join(lines)
 
 
 def cap_comparison(capped: dict, uncapped: dict, capped_file: str) -> str:

@@ -16,6 +16,9 @@ COPY config ./config
 RUN pip install ".[models]"
 
 COPY data/corpus.txt ./data/corpus.txt
+# Outside /app/data (a volume), so it is present even in an existing volume:
+#   docker compose exec app scirag import enterprise --manifest enterprise/manifest.yaml
+COPY data/enterprise ./enterprise
 COPY eval ./eval
 COPY scripts ./scripts
 

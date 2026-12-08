@@ -1,0 +1,27 @@
+# Simulated enterprise knowledge base for the access-control and lifecycle evaluations.
+# Everything here is fictional (company "Quillon"). Each top-level folder is a knowledge bank.
+#
+#   scirag import data/enterprise --manifest data/enterprise/manifest.yaml
+#
+# banks.<kb>.acl            default principals for every document in the bank
+# documents.<path>.acl      per-document override (path relative to data/enterprise)
+# users.<id>.groups         created on import (API keys are printed once)
+
+banks:
+  general:     {acl: [group:employees]}
+  engineering: {acl: [group:engineering]}
+  hr:          {acl: [group:hr]}
+  finance:     {acl: [group:finance]}
+
+documents:
+  hr/compensation-bands-2026.md:            {acl: [group:hr, group:finance]}
+  engineering/incident-2026-10-payments-outage.md: {acl: [group:engineering, group:leadership]}
+  finance/q3-2026-budget-report.md:         {acl: [group:finance, group:leadership]}
+
+users:
+  alice: {groups: [employees, engineering]}
+  bob:   {groups: [employees, hr]}
+  carol: {groups: [employees, finance]}
+  dave:  {groups: [employees]}
+  erin:  {groups: [employees, leadership]}
+  frank: {groups: [employees, engineering, hr, finance, leadership]}
