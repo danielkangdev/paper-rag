@@ -6,6 +6,7 @@ paths:
   data_dir: ./data
   pdf_dir: ./data/pdfs          # downloaded arXiv PDFs; also the only dir MCP ingest may read
   sqlite_path: ./data/scirag.sqlite
+  import_dir: ./data/imports    # the only dir API/MCP `import_document` may read (CLI may import anywhere)
 
 embedding:
   provider: sentence-transformers   # sentence-transformers | hash (fake, for tests/CI)
@@ -66,4 +67,9 @@ llm:
   max_tokens: 700
 
 security:
-  allow_writes: false               # MCP/API ingest_paper + delete_paper are refused unless true
+  allow_writes: false               # MCP/API writes (ingest/import/update/delete) are refused unless true
+
+auth:
+  # false: no key = anonymous caller who can read public documents only (local dev, demo).
+  # true:  API and MCP requests must carry a valid key (X-API-Key / SCIRAG_API_KEY).
+  required: false

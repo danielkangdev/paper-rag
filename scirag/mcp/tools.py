@@ -1,20 +1,32 @@
-"""The six MCP tools. Arguments are pydantic models; their JSON Schema is what
+"""The nine MCP tools. Arguments are pydantic models; their JSON Schema is what
 ``tools/list`` advertises, and every call is validated against it.
 
-``ingest_paper`` and ``delete_paper`` are refused unless
-``security.allow_writes`` is true, and ``ingest_paper`` only reads PDFs from
-the configured PDF directory (or downloads by arXiv id).
+Identity: the server resolves ``SCIRAG_API_KEY`` from its environment on every call,
+so an agent sees exactly what that key's user may read. No key means anonymous
+(public documents only), or an error when ``auth.required`` is true.
+
+Writes (``ingest_paper``, ``import_document``, ``delete_paper``) are refused unless
+``security.allow_writes`` is true. ``ingest_paper`` only reads PDFs from the PDF
+directory and ``import_document`` only reads from ``paths.import_dir``.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from .. import service
+from .. import auth, service
+from ..config import get_settings
+
+IFACE = "mcp"
+
+
+def current_identity() -> auth.Identity:
+    return auth.identity_for_key(os.environ.get("SCIRAG_API_KEY"), required=get_settings().auth.required)
 
 
 class IngestPaperArgs(BaseModel):
@@ -54,24 +66,51 @@ class DeletePaperArgs(BaseModel):
     paper_id: str
 
 
-def _search(a: SearchPapersArgs) -> dict:
-    res = service.search(a.query, mode=a.mode, top_k=a.top_k)
+class ImportDocumentArgs(BaseModel):
+    path: str = Field(..., description="File under the import directory (.md .txt .json .pdf)")
+    kb: str = Field("public", description="Knowledge bank; non-public banks need an admin key")
+    force: bool = Field(False, description="Re-index even if the content hash is unchanged")
+
+
+class InspectDocumentArgs(BaseModel):
+    paper_id: str = Field(..., description="Document id, e.g. arxiv:2310.11511 or doc:engineering/runbook.md")
+
+
+class SubmitFeedbackArgs(BaseModel):
+    query_id: str = Field(..., description="query_id returned by search_papers or ask_paper")
+    rating: Literal[1, -1]
+    reason: Literal[service.FEEDBACK_REASONS] | None = None  # type: ignore[valid-type]
+    comment: str | None = Field(None, max_length=2000)
+
+
+def _search(a: SearchPapersArgs, who: auth.Identity) -> dict:
+    res = service.search(a.query, mode=a.mode, top_k=a.top_k, who=who, interface=IFACE)
     for h in res["hits"]:
         h["text"] = h["text"][:800]
     return res
 
 
-TOOLS: dict[str, tuple[type[BaseModel], str, Callable[[BaseModel], object]]] = {
+Handler = Callable[[BaseModel, auth.Identity], object]
+TOOLS: dict[str, tuple[type[BaseModel], str, Handler]] = {
     "ingest_paper": (IngestPaperArgs, "Ingest a paper by arXiv id or a PDF from the PDF directory (requires allow_writes).",
-                     lambda a: service.ingest(arxiv_id=a.arxiv_id, pdf_path=a.pdf_path, title=a.title, force=a.force)),
-    "list_papers": (ListPapersArgs, "List indexed papers.", lambda a: {"papers": service.list_papers()}),
+                     lambda a, w: service.ingest(arxiv_id=a.arxiv_id, pdf_path=a.pdf_path, title=a.title,
+                                                 force=a.force, who=w, interface=IFACE)),
+    "list_papers": (ListPapersArgs, "List the documents you can read.",
+                    lambda a, w: {"papers": service.list_documents(who=w)}),
     "search_papers": (SearchPapersArgs, "Retrieve passages with dense / sparse / hybrid / hybrid_rerank.", _search),
     "ask_paper": (AskPaperArgs, "Answer a question with citations [Title, §Section, p.N], or abstain.",
-                  lambda a: service.ask(a.question, top_k=a.top_k)),
-    "get_section": (GetSectionArgs, "Get the full text of one section, or list a paper's sections.",
-                    lambda a: service.get_section(a.paper_id, a.section)),
-    "delete_paper": (DeletePaperArgs, "Delete a paper and its chunks/vectors (requires allow_writes).",
-                     lambda a: service.delete_paper(a.paper_id)),
+                  lambda a, w: service.ask(a.question, top_k=a.top_k, who=w, interface=IFACE)),
+    "get_section": (GetSectionArgs, "Get the full text of one section, or list a document's sections.",
+                    lambda a, w: service.get_section(a.paper_id, a.section, who=w)),
+    "delete_paper": (DeletePaperArgs, "Delete a document and its chunks/vectors (requires allow_writes).",
+                     lambda a, w: service.delete_document(a.paper_id, who=w, interface=IFACE)),
+    "import_document": (ImportDocumentArgs, "Import a Markdown/text/meeting/chat/PDF file from the import directory (requires allow_writes).",
+                        lambda a, w: service.import_document(a.path, kb=a.kb, force=a.force, who=w, interface=IFACE)),
+    "inspect_document": (InspectDocumentArgs, "Provenance of a document: source, version, content hash, index status.",
+                         lambda a, w: service.inspect_document(a.paper_id, who=w)),
+    "submit_feedback": (SubmitFeedbackArgs, "Rate an answer or search result (1 good / -1 bad) with an optional reason.",
+                        lambda a, w: service.submit_feedback(a.query_id, a.rating, reason=a.reason,
+                                                             comment=a.comment, who=w, interface=IFACE)),
 }
 
 
@@ -99,7 +138,15 @@ def call_tool(name: str, arguments: dict | None) -> dict:
         errors = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
         return _content({"error": "invalid_arguments", "details": errors}, is_error=True)
     try:
-        return _content(fn(args))
+        who = current_identity()
+    except auth.AuthError as exc:
+        return _content({"error": "unauthenticated", "message": str(exc)}, is_error=True)
+    except auth.AuthUnavailable as exc:
+        return _content({"error": "auth_unavailable", "message": str(exc)}, is_error=True)
+    try:
+        return _content(fn(args, who))
+    except auth.Forbidden as exc:
+        return _content({"error": "forbidden", "message": str(exc)}, is_error=True)
     except service.WriteNotAllowed as exc:
         return _content({"error": "writes_disabled", "message": str(exc)}, is_error=True)
     except service.PathNotAllowed as exc:

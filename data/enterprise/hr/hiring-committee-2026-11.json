@@ -1,0 +1,10 @@
+{"type": "meeting", "title": "Hiring Committee", "date": "2026-11-12",
+ "source_url": "https://hr.quillon.example/meetings/hc-1112",
+ "attendees": ["Bob", "Recruiting Lead", "Engineering Director"],
+ "agenda": [
+  {"topic": "Staff engineer candidate", "notes": [
+    {"speaker": "Engineering Director", "text": "The staff engineer candidate for the payments team passed all loops; we approved an offer at the top of the L6 band."},
+    {"speaker": "Recruiting Lead", "text": "The candidate has a competing offer that expires on November 20."}]},
+  {"topic": "Headcount", "notes": [
+    {"speaker": "Bob", "text": "Engineering has six open requisitions left for 2026; two are frozen until the Q1 budget review."}]}
+ ]}

@@ -38,3 +38,9 @@ eval/results/*.log
 
 # local planning notes (not published)
 PLAN.md
+
+# local backups
+data/_backup*/
+
+# local interview prep notes (not published)
+INTERVIEW_NOTES.md

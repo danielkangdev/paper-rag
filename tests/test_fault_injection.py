@@ -39,11 +39,11 @@ def test_fts5_error_retries_with_sanitized_query(corpus, monkeypatch):
     real = SqliteStore.fts_match
     calls = []
 
-    def flaky(self, q, k):
+    def flaky(self, q, k, principals=None):
         calls.append(q)
         if len(calls) == 1:
             raise sqlite3.OperationalError("fts5: syntax error")
-        return real(self, q, k)
+        return real(self, q, k, principals)
 
     monkeypatch.setattr(SqliteStore, "fts_match", flaky)
     res = modes.search(Q, mode="sparse", top_k=5)
@@ -52,7 +52,7 @@ def test_fts5_error_retries_with_sanitized_query(corpus, monkeypatch):
 
 
 def test_fts5_down_falls_back_to_dense_only(corpus, monkeypatch):
-    def always_fail(self, q, k):
+    def always_fail(self, q, k, principals=None):
         raise sqlite3.OperationalError("database disk image is malformed")
 
     monkeypatch.setattr(SqliteStore, "fts_match", always_fail)
@@ -107,7 +107,7 @@ def test_llm_retries_then_raises(settings, monkeypatch):
 def test_both_retrievers_empty_abstains_without_llm(corpus, monkeypatch):
     monkeypatch.setattr(runtime, "vector_store", _boom)
 
-    def no_rows(self, q, k):
+    def no_rows(self, q, k, principals=None):
         return []
 
     monkeypatch.setattr(SqliteStore, "fts_match", no_rows)

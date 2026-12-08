@@ -4,6 +4,11 @@
     sparse         SQLite FTS5 / bm25
     hybrid         dense + sparse fused with RRF, per-paper cap
     hybrid_rerank  hybrid candidates re-scored by a cross-encoder, per-paper cap
+
+Every mode takes the caller's ``principals``. Filtering happens while candidates are
+generated (Qdrant payload filter, FTS5 join) and again at hydration, so the reranker,
+the LLM and the response only ever see chunks the caller may read. The default is
+``{"public"}``; ``None`` (unrestricted) is for the local operator and benchmarks only.
 """
 
 from __future__ import annotations
@@ -54,7 +59,8 @@ def _rerank(query: str, hits: list[Hit]) -> tuple[list[Hit], list[str]]:
     return sorted(hits, key=lambda h: -(h.score_rerank or 0.0)), []
 
 
-def search(query: str, mode: str = "hybrid_rerank", top_k: int = 10) -> SearchResult:
+def search(query: str, mode: str = "hybrid_rerank", top_k: int = 10,
+           principals: frozenset[str] | None = frozenset({"public"})) -> SearchResult:
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
     s = get_settings()
@@ -63,14 +69,15 @@ def search(query: str, mode: str = "hybrid_rerank", top_k: int = 10) -> SearchRe
     degraded: list[str] = []
 
     if mode == "dense":
-        scored, degraded = dense.search(query, top_k)
-        hits = hydrate(scored, "score_dense")
+        scored, degraded = dense.search(query, top_k, principals)
+        hits = hydrate(scored, "score_dense", principals)
     elif mode == "sparse":
-        scored, degraded = sparse.search(query, top_k)
-        hits = hydrate(scored, "score_sparse")
+        scored, degraded = sparse.search(query, top_k, principals)
+        hits = hydrate(scored, "score_sparse", principals)
     else:
         hits, degraded = hybrid_candidates(
-            query, top_k_dense=r.top_k_dense, top_k_sparse=r.top_k_sparse, rrf_k=r.rrf_k
+            query, top_k_dense=r.top_k_dense, top_k_sparse=r.top_k_sparse, rrf_k=r.rrf_k,
+            principals=principals,
         )
         if mode == "hybrid_rerank":
             if s.reranker.enabled:

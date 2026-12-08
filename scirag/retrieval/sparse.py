@@ -3,6 +3,7 @@
 The user query is turned into an OR of quoted terms. If FTS5 still rejects it,
 the query is reduced to plain ASCII alphanumeric barewords and retried once;
 if that fails too, sparse returns ``[]`` and hybrid continues dense-only.
+The MATCH query joins the registry, so only readable, authorized chunks are ranked.
 """
 
 from __future__ import annotations
@@ -39,12 +40,13 @@ def sanitize_query(query: str) -> str:
     return " OR ".join(dict.fromkeys(terms))
 
 
-def search(query: str, top_k: int) -> tuple[list[tuple[str, float]], list[str]]:
+def search(query: str, top_k: int,
+           principals: frozenset[str] | None = frozenset({"public"})) -> tuple[list[tuple[str, float]], list[str]]:
     store = runtime.sqlite_store()
     q = build_match_query(query)
     if q:
         try:
-            return store.fts_match(q, top_k), []
+            return store.fts_match(q, top_k, principals), []
         except Exception as exc:
             log.warning("FTS5 query failed (%s); retrying with sanitized query", exc)
     flags = ["sparse_query_retried"] if q else []
@@ -52,7 +54,7 @@ def search(query: str, top_k: int) -> tuple[list[tuple[str, float]], list[str]]:
     if not q2:
         return [], flags
     try:
-        return store.fts_match(q2, top_k), flags
+        return store.fts_match(q2, top_k, principals), flags
     except Exception as exc:
         log.warning("FTS5 unavailable: %s", exc)
         return [], [*flags, "sparse_unavailable"]

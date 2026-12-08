@@ -1,0 +1,24 @@
+{
+  "created_at": "2026-12-08T04:06:45",
+  "points": 853,
+  "qdrant_server": "localhost",
+  "payload_index": "acl (keyword)",
+  "queries": 44,
+  "repeats": 3,
+  "includes": "HTTP round trip to the local Docker container",
+  "dense_search_ms": {
+    "unfiltered": {
+      "p50": 15.4,
+      "p95": 29.5
+    },
+    "public": {
+      "p50": 15.5,
+      "p95": 26.8
+    },
+    "frank (5 groups)": {
+      "p50": 15.5,
+      "p95": 26.1
+    }
+  },
+  "filtered_results_equal_embedded_mode": true
+}

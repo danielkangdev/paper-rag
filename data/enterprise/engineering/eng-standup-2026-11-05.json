@@ -1,0 +1,11 @@
+{"type": "meeting", "title": "Platform Team Standup", "date": "2026-11-05",
+ "source_url": "https://docs.quillon.example/meetings/platform-standup-1105",
+ "attendees": ["Alice", "Priya", "Marco"],
+ "agenda": [
+  {"topic": "Kafka upgrade", "notes": [
+    {"speaker": "Priya", "text": "The Kafka cluster upgrade to version 3.8 is finished in staging; production is scheduled for November 18."}]},
+  {"topic": "Search latency", "notes": [
+    {"speaker": "Marco", "text": "Merchant search p95 latency dropped from 420 ms to 180 ms after adding the trigram index."}]},
+  {"topic": "Blockers", "notes": [
+    {"speaker": "Alice", "text": "The load test environment is still missing the new payments config; blocked until Thursday."}]}
+ ]}

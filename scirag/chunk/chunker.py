@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .models import Chunk, Section
@@ -106,8 +107,10 @@ def _pack(sents: list[_Sentence], target: int, overlap: int) -> list[list[_Sente
     return groups
 
 
-def chunk_id_for(paper_id: str, section_idx: int, ordinal: int) -> str:
-    return hashlib.sha1(f"{paper_id}::{section_idx}::{ordinal}".encode()).hexdigest()[:20]
+def chunk_id_for(paper_id: str, section_idx: int, ordinal: int, version: int = 1) -> str:
+    # Version 1 keeps the original id scheme so databases built before versioning stay valid.
+    key = f"{paper_id}::{section_idx}::{ordinal}" + (f"::v{version}" if version != 1 else "")
+    return hashlib.sha1(key.encode()).hexdigest()[:20]
 
 
 def build_chunks(
@@ -118,17 +121,23 @@ def build_chunks(
     target_tokens: int = 500,
     overlap_tokens: int = 50,
     encoding: str = "cl100k_base",
+    version: int = 1,
+    splitter: Callable[[str], list] = split_sections,
 ) -> tuple[list[Section], list[Chunk]]:
+    """``splitter`` turns the markdown into sections: the academic heuristics by default,
+    or ``doc_parsers.split_markdown`` for documents whose headings are explicit."""
     sections: list[Section] = []
     chunks: list[Chunk] = []
     chunk_index = 0
-    for raw in split_sections(md):
+    for raw in splitter(md):
         start_page = _page_at(md, raw.start)
         body_text = _PAGE_RE.sub("", raw.body)
         body_text = re.sub(r"\n{3,}", "\n\n", body_text).strip()
         sections.append(
             Section(
-                section_id=hashlib.sha1(f"{paper_id}::sec::{raw.idx}".encode()).hexdigest()[:16],
+                section_id=hashlib.sha1(
+                    f"{paper_id}::sec::{raw.idx}{f'::v{version}' if version != 1 else ''}".encode()
+                ).hexdigest()[:16],
                 paper_id=paper_id,
                 idx=raw.idx,
                 name=raw.name,
@@ -143,7 +152,7 @@ def build_chunks(
         for ordinal, group in enumerate(_pack(sents, target_tokens, overlap_tokens)):
             chunks.append(
                 Chunk(
-                    chunk_id=chunk_id_for(paper_id, raw.idx, ordinal),
+                    chunk_id=chunk_id_for(paper_id, raw.idx, ordinal, version),
                     paper_id=paper_id,
                     section=raw.name,
                     section_idx=raw.idx,
@@ -151,6 +160,7 @@ def build_chunks(
                     chunk_index=chunk_index,
                     text=" ".join(s.text for s in group),
                     title=title,
+                    version=version,
                 )
             )
             chunk_index += 1

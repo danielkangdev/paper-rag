@@ -12,10 +12,11 @@ def _payload(result: dict) -> dict:
     return json.loads(result["content"][0]["text"])
 
 
-def test_lists_six_tools_with_json_schema():
+def test_lists_nine_tools_with_json_schema():
     tools = {t["name"]: t for t in list_tools()}
     assert set(tools) == {"ingest_paper", "list_papers", "search_papers", "ask_paper",
-                          "get_section", "delete_paper"}
+                          "get_section", "delete_paper", "import_document", "inspect_document",
+                          "submit_feedback"}
     schema = tools["search_papers"]["inputSchema"]
     assert schema["type"] == "object"
     assert schema["required"] == ["query"]
@@ -88,7 +89,7 @@ def test_jsonrpc_stdio_roundtrip(settings, corpus):
     out = [json.loads(x) for x in stdout.getvalue().splitlines()]
     assert [o.get("id") for o in out] == [1, 2, 3, 4, None]
     assert out[0]["result"]["serverInfo"]["name"] == "scirag"
-    assert len(out[1]["result"]["tools"]) == 6
+    assert len(out[1]["result"]["tools"]) == 9
     assert out[3]["error"]["code"] == -32601
     assert out[4]["error"]["code"] == -32700
 

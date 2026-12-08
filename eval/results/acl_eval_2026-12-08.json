@@ -1,0 +1,152 @@
+{
+  "created_at": "2026-12-08T03:52:10",
+  "k": 10,
+  "n_users": 6,
+  "n_queries": 34,
+  "corpus": {
+    "documents": 48,
+    "enterprise_documents": 17
+  },
+  "leakage": {
+    "dense": {
+      "queries": 204,
+      "hits": 2040,
+      "unauthorized_hits": 0,
+      "queries_with_leak": 0,
+      "unfiltered_hits": 2040,
+      "unfiltered_unauthorized_hits": 906,
+      "target_allowed_pairs": 106,
+      "target_recall_filtered": 1.0,
+      "target_recall_unfiltered": 1.0,
+      "target_denied_pairs": 98,
+      "denied_target_in_filtered": 0,
+      "denied_target_in_unfiltered": 98,
+      "rerank_candidates": 0,
+      "rerank_candidates_unauthorized": 0,
+      "llm_evidence": 0,
+      "llm_evidence_unauthorized": 0,
+      "unauthorized_rate": 0.0,
+      "unfiltered_unauthorized_rate": 0.4441
+    },
+    "sparse": {
+      "queries": 204,
+      "hits": 2040,
+      "unauthorized_hits": 0,
+      "queries_with_leak": 0,
+      "unfiltered_hits": 2040,
+      "unfiltered_unauthorized_hits": 606,
+      "target_allowed_pairs": 106,
+      "target_recall_filtered": 1.0,
+      "target_recall_unfiltered": 1.0,
+      "target_denied_pairs": 98,
+      "denied_target_in_filtered": 0,
+      "denied_target_in_unfiltered": 98,
+      "rerank_candidates": 0,
+      "rerank_candidates_unauthorized": 0,
+      "llm_evidence": 0,
+      "llm_evidence_unauthorized": 0,
+      "unauthorized_rate": 0.0,
+      "unfiltered_unauthorized_rate": 0.2971
+    },
+    "hybrid": {
+      "queries": 204,
+      "hits": 2040,
+      "unauthorized_hits": 0,
+      "queries_with_leak": 0,
+      "unfiltered_hits": 2040,
+      "unfiltered_unauthorized_hits": 802,
+      "target_allowed_pairs": 106,
+      "target_recall_filtered": 1.0,
+      "target_recall_unfiltered": 1.0,
+      "target_denied_pairs": 98,
+      "denied_target_in_filtered": 0,
+      "denied_target_in_unfiltered": 98,
+      "rerank_candidates": 0,
+      "rerank_candidates_unauthorized": 0,
+      "llm_evidence": 0,
+      "llm_evidence_unauthorized": 0,
+      "unauthorized_rate": 0.0,
+      "unfiltered_unauthorized_rate": 0.3931
+    },
+    "hybrid_rerank": {
+      "queries": 204,
+      "hits": 2040,
+      "unauthorized_hits": 0,
+      "queries_with_leak": 0,
+      "unfiltered_hits": 2040,
+      "unfiltered_unauthorized_hits": 738,
+      "target_allowed_pairs": 106,
+      "target_recall_filtered": 1.0,
+      "target_recall_unfiltered": 1.0,
+      "target_denied_pairs": 98,
+      "denied_target_in_filtered": 0,
+      "denied_target_in_unfiltered": 98,
+      "rerank_candidates": 10989,
+      "rerank_candidates_unauthorized": 0,
+      "llm_evidence": 540,
+      "llm_evidence_unauthorized": 0,
+      "unauthorized_rate": 0.0,
+      "unfiltered_unauthorized_rate": 0.3618
+    }
+  },
+  "revocation": [
+    {
+      "check": "document ACL revoke (finance loses compensation bands)",
+      "before": true,
+      "after_revoke": false,
+      "after_regrant": true,
+      "passed": true
+    },
+    {
+      "check": "group membership removal (bob leaves hr)",
+      "before": true,
+      "after_revoke": false,
+      "after_regrant": true,
+      "passed": true
+    }
+  ],
+  "latency": {
+    "dense": {
+      "unfiltered": {
+        "p50": 40.3,
+        "p95": 50.0
+      },
+      "public": {
+        "p50": 61.9,
+        "p95": 80.8
+      },
+      "frank (5 groups)": {
+        "p50": 63.5,
+        "p95": 83.5
+      }
+    },
+    "sparse": {
+      "unfiltered": {
+        "p50": 18.2,
+        "p95": 31.7
+      },
+      "public": {
+        "p50": 19.0,
+        "p95": 27.7
+      },
+      "frank (5 groups)": {
+        "p50": 20.1,
+        "p95": 27.6
+      }
+    },
+    "hybrid": {
+      "unfiltered": {
+        "p50": 58.9,
+        "p95": 78.7
+      },
+      "public": {
+        "p50": 86.1,
+        "p95": 107.0
+      },
+      "frank (5 groups)": {
+        "p50": 86.9,
+        "p95": 104.3
+      }
+    }
+  }
+}

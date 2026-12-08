@@ -12,18 +12,24 @@ from . import dense, sparse
 from .rrf import rrf_fuse
 
 
-def hydrate(scored: list[tuple[str, float]], field: str) -> list[Hit]:
-    """Turn (chunk_id, score) pairs into Hits using SQLite, preserving order."""
-    chunks = runtime.sqlite_store().get_chunks([cid for cid, _ in scored])
+def hydrate(scored: list[tuple[str, float]], field: str,
+            principals: frozenset[str] | None = frozenset({"public"})) -> list[Hit]:
+    """Turn (chunk_id, score) pairs into Hits using SQLite, preserving order.
+
+    This is the authoritative access check: SQLite re-applies the version and ACL rule,
+    so a stale Qdrant point (old version, deleted document, revoked ACL) is dropped here.
+    """
+    chunks = runtime.sqlite_store().get_chunks([cid for cid, _ in scored], principals)
     hits = []
     for cid, score in scored:
         c = chunks.get(cid)
-        if c is None:  # stale vector point for a deleted paper
+        if c is None:
             continue
         hits.append(
             Hit(
-                chunk_id=c.chunk_id, paper_id=c.paper_id, title=c.title, section=c.section,
-                page=c.page, chunk_index=c.chunk_index, text=c.text, **{field: score},
+                chunk_id=c["chunk_id"], paper_id=c["paper_id"], title=c["title"], section=c["section"],
+                page=c["page"], chunk_index=c["chunk_index"], text=c["text"], version=c["version"],
+                source_url=c["source_url"], **{field: score},
             )
         )
     return hits
@@ -42,12 +48,13 @@ def diversify_by_paper(hits: list[Hit], max_per_paper: int) -> list[Hit]:
 
 
 def hybrid_candidates(
-    query: str, *, top_k_dense: int, top_k_sparse: int, rrf_k: int
+    query: str, *, top_k_dense: int, top_k_sparse: int, rrf_k: int,
+    principals: frozenset[str] | None = frozenset({"public"}),
 ) -> tuple[list[Hit], list[str]]:
-    dense_hits, f1 = dense.search(query, top_k_dense)
-    sparse_hits, f2 = sparse.search(query, top_k_sparse)
+    dense_hits, f1 = dense.search(query, top_k_dense, principals)
+    sparse_hits, f2 = sparse.search(query, top_k_sparse, principals)
     fused = rrf_fuse([[c for c, _ in dense_hits], [c for c, _ in sparse_hits]], k=rrf_k)
-    hits = hydrate(fused, "score_rrf")
+    hits = hydrate(fused, "score_rrf", principals)
     dmap, smap = dict(dense_hits), dict(sparse_hits)
     for h in hits:
         h.score_dense = dmap.get(h.chunk_id)

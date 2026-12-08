@@ -2,25 +2,37 @@
 
 [![ci](https://github.com/K949406124/paper-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/K949406124/paper-rag/actions/workflows/ci.yml)
 
-Question answering over arXiv papers. It uses hybrid retrieval (dense + BM25 + cross-encoder rerank), cites every claim as `[Paper, §Section, p.N]`, refuses when the evidence is weak, and keeps working when any one of its dependencies fails. Runs on CPU.
+Knowledge retrieval for people and AI agents, over research papers and internal documents (PDF, Markdown, text, meeting notes, chat logs). It uses hybrid retrieval (dense + BM25 + cross-encoder rerank), cites every claim as `[Title, §Section, p.N]`, refuses when the evidence is weak, and keeps working when any one of its dependencies fails. Runs on CPU.
+
+On top of that core:
+
+- **Knowledge lifecycle.** Content-hash change detection, versioned documents, incremental re-indexing that re-embeds only changed chunks, and a reconcile/repair tool that keeps SQLite and Qdrant consistent after partial failures.
+- **Access control.** Users, groups and document-level ACLs, enforced while candidates are generated (Qdrant filter + FTS5 join) and re-checked in SQLite, so unauthorized text never reaches the reranker, the LLM or the response.
+- **Feedback and observability.** Ratings linked to each query, negative feedback exported as eval candidates, usage stats per interface, and Prometheus metrics.
+- **One service layer** behind a CLI, a REST API and 9 MCP tools.
+
+Design notes and trade-offs: [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph Ingest
-        A[arXiv id / PDF] --> B[PyMuPDF<br/>text + page markers]
-        B --> C[Section parser]
-        C --> D[Chunker<br/>500 tok, 50 overlap,<br/>never crosses sections]
-        D --> E[(SQLite<br/>paper/section/chunk<br/>+ FTS5 via triggers)]
-        D --> F[bge-small-en-v1.5] --> G[(Qdrant<br/>local or server)]
+        A[arXiv / PDF / Markdown /<br/>text / meeting / chat] --> H{SHA-256 same as<br/>readable version?}
+        H -- yes --> SK[skip]
+        H -- no --> B[parse: sections,<br/>pages for PDFs]
+        B --> D[Chunker<br/>500 tok, 50 overlap,<br/>never crosses sections]
+        D --> E[(SQLite registry<br/>source of truth:<br/>versions, ACLs, FTS5)]
+        D --> F[embed changed chunks;<br/>reuse unchanged vectors] --> G[(Qdrant<br/>payload: version, acl)]
+        G --> FL[flip readable version<br/>in one SQLite txn]
     end
     subgraph Query
-        Q[question] --> S1[FTS5 bm25]
-        Q --> S2[dense kNN]
+        Q[question + caller principals] --> S1[FTS5 bm25<br/>joined to ACL + version]
+        Q --> S2[dense kNN<br/>ACL payload filter]
         S1 --> R[RRF k=60]
         S2 --> R
-        R --> RR[MiniLM-L6 cross-encoder<br/>top 30]
+        R --> HY[hydrate from SQLite:<br/>re-check version + ACL]
+        HY --> RR[MiniLM-L6 cross-encoder<br/>top 30]
         RR --> AB{abstain?<br/>top-1 rerank score}
         AB -- no_evidence --> X[refuse, no LLM call]
         AB -- weak / confident --> EV[select ≤5 passages,<br/>≤3 per paper]
@@ -30,8 +42,13 @@ flowchart LR
     end
     E -.-> S1
     G -.-> S2
-    MCP[MCP server, 6 tools] --> Query
-    API[FastAPI /ingest /search /ask /health] --> Query
+    MCP[MCP: 9 tools,<br/>key from SCIRAG_API_KEY] --> SL
+    API[REST: X-API-Key] --> SL
+    CLI[CLI: operator or --user] --> SL
+    SL[service layer:<br/>authn, authz, query log,<br/>metrics] --> Query
+    SL --> Ingest
+    REC[reconcile --repair] -.-> E
+    REC -.-> G
 ```
 
 ## Retrieval ablation
@@ -88,6 +105,104 @@ Abstention calibration:
 Signal: top-1 reranker score (chosen over the alternative by leave-one-out). `threshold_low` = **0.045** (in-sample: refuses 100.0% of unanswerable, wrongly refuses 0.0% of answerable; leave-one-out: 100.0% / 0.0%). Source: `eval/results/abstain_calibration.json`.
 <!-- abstain:end -->
 
+## Knowledge lifecycle
+
+Every write follows the same protocol: hash the source, stage the new version in SQLite (invisible to readers), embed only chunks whose text changed, upsert vectors tagged with the version, then flip the readable version in a single SQLite transaction. A failure at any step leaves the previous version fully readable, and `scirag reconcile --repair` finishes the job. Details and the failure table are in [`docs/DESIGN.md`](docs/DESIGN.md#2-versioned-writes-across-two-stores).
+
+Measured by `python -m scirag.eval.run_lifecycle_eval` on a private copy of the 17-document enterprise corpus (`data/enterprise`). Each fault trial checks that readers see a consistent version *while the fault is active*, then that `reconcile` restores a consistent index with the expected end state:
+
+<!-- lifecycle:start -->
+17 enterprise documents, embedding model `BAAI/bge-small-en-v1.5`, embedded Qdrant.
+
+| Run | Wall time (s) | Indexed | Skipped | Chunks embedded | Vectors reused |
+|---|---:|---:|---:|---:|---:|
+| Cold import | 2.66 | 17 | 0 | 56 | 0 |
+| Re-import, nothing changed | 0.28 | 0 | 17 | 0 | 0 |
+| Re-import after editing 5 documents | 0.63 | 5 | 12 | 5 | 13 |
+| Forced full rebuild | 1.75 | 17 | 0 | 56 | 0 |
+
+Fault injection: 102 trials (6 fault points x 17 documents).
+
+| Fault point | Trials | Readers consistent during fault | Recovered by reconcile | Repair p50 (ms) |
+|---|---:|---:|---:|---:|
+| embed | 17 | 17 | 17 | 114.6 |
+| upsert | 17 | 17 | 17 | 128.6 |
+| crash_before_flip | 17 | 17 | 17 | 71.3 |
+| cleanup | 17 | 17 | 17 | 33.7 |
+| delete | 17 | 17 | 17 | 90.1 |
+| acl_payload | 17 | 17 | 17 | 57.7 |
+| **all** | 102 | 102 | 102 | |
+
+Source: `eval/results/lifecycle_eval_2026-12-08.json`.
+<!-- lifecycle:end -->
+
+The corpus is small, so the wall times mostly show fixed overhead. The chunk counts are the useful part.
+
+## Access control
+
+Documents carry ACLs of principals (`public`, `user:<id>`, `group:<id>`). The caller's principals come from their API key (REST), `SCIRAG_API_KEY` (MCP) or `--user` (CLI). Filtering happens while candidates are generated and again at hydration, so the reranker and the LLM never see text the caller can't read. Unreadable documents are reported as *not found*.
+
+`python -m scirag.eval.run_acl_eval` runs the 34 queries in [`eval/enterprise_queries.jsonl`](eval/enterprise_queries.jsonl) as each of the 6 users in [`data/enterprise/manifest.yaml`](data/enterprise/manifest.yaml), and checks every returned chunk against ACLs recomputed from the manifest file (not read back from the database). The "without filter" column shows what the same queries would have exposed:
+
+<!-- acl:start -->
+6 users x 34 queries x 4 modes, top-10. Corpus: 48 documents (17 enterprise). Oracle = ACLs recomputed from the manifest file.
+
+| Mode | Hits checked | Unauthorized (filtered) | Unauthorized without filter | Target recall@10, allowed users (filtered / unfiltered) | Denied target shown (filtered / unfiltered) |
+|---|---:|---:|---:|---:|---:|
+| dense | 2040 | 0 (0.0%) | 906 (44.4%) | 1.000 / 1.000 | 0 / 98 of 98 |
+| sparse | 2040 | 0 (0.0%) | 606 (29.7%) | 1.000 / 1.000 | 0 / 98 of 98 |
+| hybrid | 2040 | 0 (0.0%) | 802 (39.3%) | 1.000 / 1.000 | 0 / 98 of 98 |
+| hybrid_rerank | 2040 | 0 (0.0%) | 738 (36.2%) | 1.000 / 1.000 | 0 / 98 of 98 |
+
+Reranker inputs checked: 10989, unauthorized: 0. LLM evidence passages checked: 540, unauthorized: 0.
+
+| Permission change on the live index | Before | After | Restored | Passed |
+|---|---|---|---|---|
+| document ACL revoke (finance loses compensation bands) | True | False | True | True |
+| group membership removal (bob leaves hr) | True | False | True | True |
+
+Filtering latency on the 44 arXiv golden questions (ms, p50 / p95, 3 interleaved repeats):
+
+| Mode | unfiltered | public | frank (5 groups) |
+|---|---:|---:|---:|
+| dense | 40.3 / 50.0 | 61.9 / 80.8 | 63.5 / 83.5 |
+| sparse | 18.2 / 31.7 | 19.0 / 27.7 | 20.1 / 27.6 |
+| hybrid | 58.9 / 78.7 | 86.1 / 107.0 | 86.9 / 104.3 |
+
+Source: `eval/results/acl_eval_2026-12-08.json`.
+<!-- acl:end -->
+
+Where the filtering cost comes from: the embedded Qdrant mode (the default, no server) applies payload filters in Python point by point, which accounts for the dense overhead above. The SQLite re-check costs well under a millisecond. On a Qdrant server with a keyword payload index on `acl` (`scripts/bench_server_filter.py`, same 853 points):
+
+<!-- server-filter:start -->
+Dense search p50 / p95, 44 queries x 3, HTTP included: unfiltered: 15.4 / 29.5 ms | public: 15.5 / 26.8 ms | frank (5 groups): 15.5 / 26.1 ms. Filtered results identical to the embedded mode: True. Source: `eval/results/server_filter_2026-12-08.json`.
+<!-- server-filter:end -->
+
+These are results on this test corpus and these queries. They show the filter works on this data; they don't prove no input could ever leak.
+
+**Regression check.** The original retrieval benchmark was rerun after the upgrade: once as an anonymous caller (public documents only), and once as a user in all 5 groups with the enterprise documents added as distractors.
+
+<!-- regression:start -->
+| Mode | Run | Recall@10 | MRR | nDCG@10 | Same top-10 as original | p50 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `dense` | original (797 chunks) | 0.489 | 0.315 | 0.317 | | 20 |
+| | after upgrade, anonymous caller (797 chunks) | 0.489 | 0.315 | 0.317 | 44/44 | 34 |
+| | + 17 enterprise docs, 5-group user (853 chunks) | 0.489 | 0.315 | 0.317 | 44/44 | 51 |
+| `sparse` | original (797 chunks) | 0.470 | 0.475 | 0.369 | | 5 |
+| | after upgrade, anonymous caller (797 chunks) | 0.470 | 0.475 | 0.369 | 44/44 | 13 |
+| | + 17 enterprise docs, 5-group user (853 chunks) | 0.470 | 0.475 | 0.371 | 20/44 | 14 |
+| `hybrid` | original (797 chunks) | 0.576 | 0.422 | 0.407 | | 24 |
+| | after upgrade, anonymous caller (797 chunks) | 0.576 | 0.422 | 0.407 | 44/44 | 45 |
+| | + 17 enterprise docs, 5-group user (853 chunks) | 0.580 | 0.417 | 0.409 | 24/44 | 67 |
+| `hybrid_rerank` | original (797 chunks) | 0.667 | 0.609 | 0.523 | | 2542 |
+| | after upgrade, anonymous caller (797 chunks) | 0.667 | 0.609 | 0.523 | 44/44 | 2734 |
+| | + 17 enterprise docs, 5-group user (853 chunks) | 0.667 | 0.609 | 0.523 | 42/44 | 2895 |
+
+Sources: `eval/results/ablation_2026-11-16.json`, `eval/results/ablation_2026-12-08_post_upgrade.json`, `eval/results/ablation_2026-12-08_acl_full_access_user.json`.
+<!-- regression:end -->
+
+Read the quality columns, not the latency column. These runs happened on different days, and the "after upgrade, anonymous" run overlapped with another CPU-heavy job, so their latencies can't be compared. The interleaved measurement in the access-control section above is the controlled comparison. In the third run some top-10 lists differ because the extra documents compete for slots and change BM25's corpus statistics (IDF); the metrics move by at most 0.005.
+
 ## Quick start
 
 ```bash
@@ -102,6 +217,22 @@ scirag ask "How does Self-RAG decide when to retrieve?"
 scirag serve                                       # http://127.0.0.1:8000/docs
 scirag mcp                                         # MCP server on stdio
 ```
+
+Internal documents, users and permissions:
+
+```bash
+scirag import data/enterprise --manifest data/enterprise/manifest.yaml   # 17 docs, 6 users (keys printed once)
+scirag docs                                        # registry: version, status, knowledge bank
+scirag inspect doc:hr/compensation-bands-2026.md   # provenance, hash, ACL, vectors, history
+scirag search "L5 salary band" --user alice        # exactly what alice can see
+scirag acl revoke doc:hr/compensation-bands-2026.md group:finance
+scirag update doc:engineering/database-failover-runbook.md   # skipped if the file is unchanged
+scirag reconcile --repair                          # SQLite <-> Qdrant consistency
+scirag feedback <query_id> -1 --reason wrong_citation
+scirag stats                                       # usage per interface, feedback, lifecycle
+```
+
+REST: `X-API-Key: <key>` on `/search`, `/ask`, `/feedback`, `/documents`, `/documents/{id}`, `/documents/{id}/sections`, `/documents/import`, `/documents/{id}/update`, `/documents/{id}/acl`, `DELETE /documents/{id}`, `/admin/consistency`, `/admin/reconcile`, `/admin/stats`, plus `/metrics` (Prometheus) and `/health`.
 
 With Docker. Qdrant runs as a separate service, and the API reads `.env` for the LLM key. The image is ~2.5 GB because of CPU-only torch. Model weights are not baked in: they download on first start into a named volume.
 
@@ -119,12 +250,14 @@ python scripts/demo.py
 MCP client config:
 
 ```json
-{"mcpServers": {"scirag": {"command": "scirag", "args": ["mcp"]}}}
+{"mcpServers": {"scirag": {"command": "scirag", "args": ["mcp"], "env": {"SCIRAG_API_KEY": "<the agent's key>"}}}}
 ```
 
-Tools: `ingest_paper`, `list_papers`, `search_papers`, `ask_paper`, `get_section`, `delete_paper`. Arguments are pydantic models, and their JSON Schema is what `tools/list` returns. `ingest_paper` and `delete_paper` are refused unless `security.allow_writes: true`. `ingest_paper` only reads PDFs from `paths.pdf_dir` and rejects path traversal.
+Tools: `search_papers`, `ask_paper`, `get_section`, `list_papers`, `inspect_document`, `submit_feedback`, `ingest_paper`, `import_document`, `delete_paper`. Arguments are pydantic models, and their JSON Schema is what `tools/list` returns. The agent sees only what its key's user can read; without a key it is anonymous (public documents only). Write tools are refused unless `security.allow_writes: true`, and only read files from `paths.pdf_dir` / `paths.import_dir`, rejecting path traversal.
 
 ## Design decisions
+
+Lifecycle, consistency and access control are covered in [`docs/DESIGN.md`](docs/DESIGN.md). The retrieval and QA decisions:
 
 **Hybrid retrieval.** Dense embeddings handle paraphrase ("when to retrieve" ≈ "on-demand retrieval"). BM25 handles exact tokens such as `IsRel`, `RAG-Token` and dataset names, which small embedding models blur. Neither alone wins on every question type, as the ablation table shows.
 
@@ -144,6 +277,10 @@ Tools: `ingest_paper`, `list_papers`, `search_papers`, `ask_paper`, `get_section
 | Reranker fails | keep RRF order | `rerank_unavailable` |
 | LLM timeout / error (2 retries) | return top passages with citations | `llm_unavailable` |
 | Both retrievers return nothing | refuse | `no_results` |
+| Embedding/Qdrant fails during an update | keep serving the previous version | `status: pending` + `embedding_unavailable` / `vector_store_unavailable` |
+| Old vectors can't be cleaned up | new version served; stale points dropped at hydration | `stale_vectors_pending_cleanup` |
+| Qdrant ACL payload can't be updated | SQLite ACL still enforced | `acl_payload_stale` |
+| Query log write fails | request still succeeds | counted in `scirag_log_errors_total` |
 
 ## How the evaluation works
 
@@ -152,6 +289,7 @@ Tools: `ingest_paper`, `list_papers`, `search_papers`, `ask_paper`, `get_section
 - `python -m scirag.eval.run_ablation` reports Recall@5/10, MRR and nDCG@10 per mode, with p50/p95 latency measured after a warm-up query. It also reports a paired bootstrap 95% CI (1,000 resamples over questions) for the Recall@10 difference.
 - `python scripts/calibrate_abstain.py --write-config` picks the abstention thresholds.
 - `python -m scirag.eval.run_answer_eval` answers every question twice. Configuration A turns abstention and citation checking off; configuration B is the full system. An LLM judge labels each answer sentence as supported, unsupported or no-claim (rules in [`eval/judge_prompt.md`](eval/judge_prompt.md)). Ten random judgments go to [`eval/results/judge_spotcheck.md`](eval/results/judge_spotcheck.md) for manual checking.
+- `python -m scirag.eval.run_acl_eval` and `python -m scirag.eval.run_lifecycle_eval` produce the access-control and lifecycle tables (see their sections).
 - `python -m scirag.eval.report --readme` regenerates the tables above from `eval/results/*.json`. No number in this README is typed by hand.
 
 **Caveats.**
@@ -171,15 +309,18 @@ pytest -q -m slow         # real bge models
 
 ```
 scirag/
-  ingest/      arxiv.py  pdf_parser.py  pipeline.py
+  ingest/      arxiv.py  pdf_parser.py  doc_parsers.py (md/txt/meeting/chat)  pipeline.py (versioned writes)  reconcile.py
   chunk/       section_parser.py  chunker.py  models.py
-  storage/     sqlite.py (+FTS5)  qdrant.py
+  storage/     sqlite.py (registry, FTS5, ACLs, users, logs)  qdrant.py
   retrieval/   embedder.py  dense.py  sparse.py  rrf.py  hybrid.py  reranker.py  modes.py
   rag/         llm.py  prompts.py  evidence.py  citations.py  abstention.py  qa.py
-  eval/        dataset.py  metrics.py  build_golden.py  run_ablation.py  run_answer_eval.py  report.py
+  eval/        dataset.py  metrics.py  build_golden.py  run_ablation.py  run_answer_eval.py
+               run_acl_eval.py  run_lifecycle_eval.py  report.py
   mcp/         server.py  tools.py
   api/         server.py
-  service.py   cli.py  config.py  runtime.py
+  auth.py  service.py  metrics.py  cli.py  config.py  runtime.py
+data/enterprise/   simulated internal knowledge base (fictional) + manifest of banks, ACLs, users
+docs/DESIGN.md     lifecycle, consistency and access-control design
 ```
 
 ## Future work
@@ -188,6 +329,8 @@ scirag/
 - Better PDF parsing (layout models) for tables, equations and two-column edge cases; appendices whose headings don't say "Appendix" are currently dropped together with the references.
 - Query rewriting / multi-hop retrieval for comparison questions that span several papers.
 - An async ingest queue, and a streaming `/ask` endpoint.
+- Connectors that pull from document and chat systems on a schedule (the lifecycle already handles change detection), and SSO-backed identity in place of static API keys.
+- An outbox or per-document checksums so `reconcile` doesn't scan every vector at large scale.
 
 ## License
 
