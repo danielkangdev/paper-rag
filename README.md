@@ -1,6 +1,6 @@
 # scirag
 
-[![ci](https://github.com/K949406124/paper-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/K949406124/paper-rag/actions/workflows/ci.yml)
+[![ci](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml)
 
 Knowledge retrieval for people and AI agents, over research papers and internal documents (PDF, Markdown, text, meeting notes, chat logs). It uses hybrid retrieval (dense + BM25 + cross-encoder rerank), cites every claim as `[Title, §Section, p.N]`, refuses when the evidence is weak, and keeps working when any one of its dependencies fails. Runs on CPU.
 
