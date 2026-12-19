@@ -144,7 +144,57 @@ def update_readme() -> None:
     if cal_path.exists():
         cal = json.loads(cal_path.read_text(encoding="utf-8"))
         text = _inject(text, "abstain", calibration_summary(cal))
+    upd = split_rerank_table()
+    if upd:
+        text = _inject(text, "split-rerank", upd)
+    neg = abstain_update_table()
+    if neg:
+        text = _inject(text, "abstain-update", neg)
     README.write_text(text, encoding="utf-8")
+
+
+def _load(name: str) -> dict | None:
+    path = RESULTS_DIR / name
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+SPLIT_RUNS = (("drafted, test split", "compare_2026-12-19_split_test.json"),
+              ("original", "compare_2026-12-19_split_orig.json"))
+
+
+def split_rerank_table() -> str | None:
+    """Before/after for split scoring: one row per question set and metric, with paired intervals."""
+    found = [(label, name, d) for label, name in SPLIT_RUNS if (d := _load(name))]
+    if not found:
+        return None
+    lines = ["| Question set | Metric | Before | After | Difference [95% CI] | Better / worse |",
+             "| --- | --- | ---: | ---: | --- | ---: |"]
+    for label, _, d in found:
+        for i, (key, title) in enumerate((("recall@5", "Recall@5"), ("recall@10", "Recall@10"),
+                                          ("mrr", "MRR"), ("ndcg@10", "nDCG@10"))):
+            m = d["metrics"][key]
+            first = f"{label} ({d['n_questions']})" if i == 0 else ""
+            lines.append(f"| {first} | {title} | {m['before']:.3f} | {m['after']:.3f} | {m['mean_diff']:+.3f} "
+                         f"[{m['ci_low']:+.3f}, {m['ci_high']:+.3f}] | {m['better']} / {m['worse']} |")
+    srcs = ", ".join(f"`eval/results/{name}`" for _, name, _ in found)
+    return "\n".join([*lines, "", f"Mode `hybrid_rerank`; paired bootstrap over questions. Sources: {srcs}."])
+
+
+def abstain_update_table() -> str | None:
+    names = (("drafted test, before", "abstain_eval_2026-12-19_before_test.json"),
+             ("drafted test, after", "abstain_eval_2026-12-19_test.json"),
+             ("original, after", "abstain_eval_2026-12-19_orig.json"))
+    found = [(label, name, d) for label, name in names if (d := _load(name))]
+    if not found:
+        return None
+    lines = ["| Questions | Threshold | Unanswerable refused | Answerable wrongly refused |",
+             "| --- | ---: | ---: | ---: |"]
+    for label, _, d in found:
+        n, p = d["n_unanswerable"], d["n_answerable"]
+        lines.append(f"| {label} | {d['threshold_low']:.3f} | {round(d['abstain_success'] * n)} of {n} "
+                     f"({_pct(d['abstain_success'])}) | {round(d['false_refusal'] * p)} of {p} ({_pct(d['false_refusal'])}) |")
+    srcs = ", ".join(f"`eval/results/{name}`" for _, name, _ in found)
+    return "\n".join([*lines, "", f"Sources: {srcs}."])
 
 
 def regression_table() -> str | None:

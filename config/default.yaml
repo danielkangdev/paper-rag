@@ -46,14 +46,14 @@ retrieve:
 
 abstain:
   enabled: true
-  # Thresholds on the top-1 reranker score (sigmoid, 0..1). Calibrated by
-  # scripts/calibrate_abstain.py; see eval/results/abstain_calibration.json.
-  threshold_low: 0.045
-  threshold_high: 0.9125
+  # Thresholds on the reranker score (sigmoid, 0..1), combined as set by `aggregate`.
+  # Calibrated on the dev split; see eval/results/abstain_calibration_2026-12-19_dev.json.
+  threshold_low: 0.0126
+  threshold_high: 0.612
   # Used only when the reranker is unavailable (degraded mode): dense cosine.
-  dense_threshold_low: 0.6341
-  dense_threshold_high: 0.7123
-  aggregate: max                    # max (top-1) | mean_top3; picked by calibration
+  dense_threshold_low: 0.6228
+  dense_threshold_high: 0.6988
+  aggregate: mean_top3                    # max (top-1) | mean_top3; picked by calibration
   message: "I could not find evidence for this question in the indexed papers, so I won't answer it."
 
 qa:
