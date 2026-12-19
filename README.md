@@ -39,7 +39,7 @@ Real output from the CLI, with colours added and waits cut. The latencies shown 
   <img alt="Recall@10 rises from 0.489 (dense) to 0.667 (hybrid + rerank); median latency rises from 20 ms to 2,542 ms" src="docs/img/retrieval-light.svg">
 </picture>
 
-Hybrid retrieval with reranking finds the most evidence, and the cross-encoder costs about 2.5 s per query on CPU. 44 questions over 31 papers; full table in [Retrieval ablation](#retrieval-ablation).
+Hybrid retrieval with reranking finds the most evidence, and the cross-encoder costs about 2.5 s per query on CPU. 44 questions over 31 papers; full table in [Retrieval ablation](#retrieval-ablation). The chart shows the November setup. The reranker input has changed since: see [December update](#december-update-the-reranker-reads-the-whole-chunk).
 
 ## Architecture
 
@@ -60,8 +60,8 @@ flowchart LR
         S1 --> R[RRF k=60]
         S2 --> R
         R --> HY[hydrate from SQLite:<br/>re-check version + ACL]
-        HY --> RR[MiniLM-L6 cross-encoder<br/>top 30]
-        RR --> AB{abstain?<br/>top-1 rerank score}
+        HY --> RR[MiniLM-L6 cross-encoder<br/>top 20, long chunks in two halves]
+        RR --> AB{abstain?<br/>top rerank scores}
         AB -- no_evidence --> X[refuse, no LLM call]
         AB -- weak / confident --> EV[select ≤5 passages,<br/>≤3 per paper]
         EV --> L[LLM, cites E1..En]
@@ -96,6 +96,8 @@ Recall@10, `hybrid_rerank` − `dense`: **+0.178** (paired bootstrap 95% CI [+0.
 44 answerable questions / 121 evidence quotes; corpus 31 papers / 797 chunks; embedding `BAAI/bge-small-en-v1.5`, reranker `cross-encoder/ms-marco-MiniLM-L-6-v2`, CPU. Source: `eval/results/ablation_2026-11-16.json`.
 <!-- ablation:end -->
 
+This table is the November setup: 30 candidates, passage text only.
+
 **A negative result worth keeping.** The plan capped hybrid results at 2 chunks per paper, for diversity. Measured, the cap hurt: most questions need 2–3 passages from the *same* paper, and the cap pushed them below rank 10. Retrieval now runs uncapped (`retrieve.max_per_paper: 0`), and diversity is enforced only when choosing the ≤5 passages for the LLM (max 3 per paper).
 
 <!-- cap:start -->
@@ -106,6 +108,36 @@ Recall@10, `hybrid_rerank` − `dense`: **+0.178** (paired bootstrap 95% CI [+0.
 
 Source: `eval/results/ablation_2026-11-16_cap2.json` vs `eval/results/ablation_2026-11-16.json`.
 <!-- cap:end -->
+
+### December update: the reranker reads the whole chunk
+
+MiniLM reads at most 512 tokens, query included, and about a third of the chunks were longer than that, so their ends were never scored. Chunks over 180 words are now scored as two overlapping halves, and the better score counts ([MaxP, Dai & Callan 2019](https://arxiv.org/abs/1905.09217)). Each half starts with the paper title and section. Only the top 20 fused candidates are scored instead of 30. The model is the same.
+
+The settings were chosen on 54 dev questions and [written down](eval/results/frozen_2026-12-19.md) before this test run:
+
+<!-- split-rerank:start -->
+| Question set | Metric | Before | After | Difference [95% CI] | Better / worse |
+| --- | --- | ---: | ---: | --- | ---: |
+| drafted, test split (81) | Recall@5 | 0.796 | 0.833 | +0.037 [-0.025, +0.105] | 6 / 3 |
+|  | Recall@10 | 0.864 | 0.852 | -0.012 [-0.062, +0.037] | 2 / 4 |
+|  | MRR | 0.611 | 0.737 | +0.126 [+0.056, +0.200] | 26 / 10 |
+|  | nDCG@10 | 0.665 | 0.756 | +0.091 [+0.032, +0.154] | 26 / 12 |
+| original (44) | Recall@5 | 0.496 | 0.492 | -0.004 [-0.083, +0.068] | 7 / 7 |
+|  | Recall@10 | 0.667 | 0.595 | -0.072 [-0.144, -0.008] | 2 / 9 |
+|  | MRR | 0.609 | 0.580 | -0.029 [-0.095, +0.034] | 6 / 10 |
+|  | nDCG@10 | 0.523 | 0.477 | -0.046 [-0.090, +0.001] | 11 / 23 |
+
+Mode `hybrid_rerank`; paired bootstrap over questions. Sources: `eval/results/compare_2026-12-19_split_test.json`, `eval/results/compare_2026-12-19_split_orig.json`.
+<!-- split-rerank:end -->
+
+- **The result is mixed.** On the new test questions the right passage ranks clearly higher (MRR, nDCG@10), while Recall@10 did not improve. On the original questions Recall@10 fell, and the interval excludes zero; the other three metrics also went down, but within noise.
+- **The two sets ask for different things.** 73 of the 81 new test questions need one passage; 42 of the 44 original ones have two or three labelled quotes. So the change looks good for finding one answer and bad for collecting several passages. That is a reading of the results, not something tested separately. No setting was changed after seeing them.
+- **To get the November behaviour back**, set `reranker.candidates: 30`, `add_context: false` and `split_long: false`.
+- **The test questions are machine-drafted and model-reviewed, not human-reviewed.** Their labels were corrected after one earlier test run of the old setup; the table scores both setups on the corrected labels. The corrections were made from the papers, without looking at retrieval results, and are [logged](eval/drafted_review_log.jsonl). The original 44 questions were used to develop earlier versions, so they are not a clean held-out set. [More on both sets](docs/EVAL_SET.md).
+- **Cost.** Up to 40 scored inputs per query, against 30 before, though each split input is shorter. Latency is not measured yet: the result files contain timings, but the laptop was busy with other jobs.
+- **Dev numbers are optimistic**, because dev chose the settings. They are in [`explore_dev_2026-12-19.md`](eval/results/explore_dev_2026-12-19.md), with everything that was tried.
+
+What did not help on dev: the newer `ettin-reranker-17m` and `-32m` models scored below MiniLM on the same input, and a weighted sum of normalized scores in place of RRF, other BM25 field weights, and mixing the first-stage score into the final order gave no gain worth keeping.
 
 ## Answer quality: baseline vs full system
 
@@ -128,10 +160,26 @@ Sentences the judge left unlabelled (excluded, never counted as unsupported): A 
 First run (`eval/results/answer_eval_2026-11-16_v1_weakhint.json`): with a prompt hint on weak evidence, B wrongly refused 15.6% of answerable questions; the `gpt-4o-mini` judge rated almost every sentence supported. Both were fixed before the run above (hint removed; judge switched, refusal sentences post-checked); see `eval/judge_prompt.md`.
 <!-- answer-v1:end -->
 
-Abstention calibration:
+The answer evaluation above was run with the November retrieval setup and has not been repeated.
+
+Abstention calibration, November setup:
 <!-- abstain:start -->
 Signal: top-1 reranker score (chosen over the alternative by leave-one-out). `threshold_low` = **0.045** (in-sample: refuses 100.0% of unanswerable, wrongly refuses 0.0% of answerable; leave-one-out: 100.0% / 0.0%). Source: `eval/results/abstain_calibration.json`.
 <!-- abstain:end -->
+
+**The perfect score above came from easy questions.** Most of the 15 original unanswerable questions are far off topic (weather, stock prices). The new set asks about real methods the papers don't explain and includes false premises, and there about half get past the threshold. The signal is now the mean of the top 3 reranker scores, calibrated on the dev split only (`eval/results/abstain_calibration_2026-12-19_dev.json`). Recalibrating did not fix this: on the test split it refused one unanswerable question fewer and two answerable ones fewer, which is within noise. Each row uses its own retrieval setup and threshold:
+
+<!-- abstain-update:start -->
+| Questions | Threshold | Unanswerable refused | Answerable wrongly refused |
+| --- | ---: | ---: | ---: |
+| drafted test, before | 0.045 | 10 of 19 (52.6%) | 6 of 81 (7.4%) |
+| drafted test, after | 0.013 | 9 of 19 (47.4%) | 4 of 81 (4.9%) |
+| original, after | 0.013 | 15 of 15 (100.0%) | 0 of 45 (0.0%) |
+
+Sources: `eval/results/abstain_eval_2026-12-19_before_test.json`, `eval/results/abstain_eval_2026-12-19_test.json`, `eval/results/abstain_eval_2026-12-19_orig.json`.
+<!-- abstain-update:end -->
+
+This counts only refusals made before the LLM is called. The LLM can still decline by itself.
 
 ## Knowledge lifecycle
 
@@ -289,11 +337,11 @@ Lifecycle, consistency and access control are covered in [`docs/DESIGN.md`](docs
 
 **Hybrid retrieval.** Dense embeddings handle paraphrase ("when to retrieve" ≈ "on-demand retrieval"). BM25 handles exact tokens such as `IsRel`, `RAG-Token` and dataset names, which small embedding models blur. Neither alone wins on every question type, as the ablation table shows.
 
-**RRF instead of score blending.** Cosine similarity and bm25 live on incomparable scales, and any weighted sum needs tuning per corpus. Reciprocal Rank Fusion (k=60) uses only ranks, has one robust parameter, and lets either side drop out cleanly when it fails.
+**RRF instead of score blending.** Cosine similarity and bm25 live on incomparable scales, and any weighted sum needs tuning per corpus. Reciprocal Rank Fusion (k=60) uses only ranks, has one robust parameter, and lets either side drop out cleanly when it fails. A tuned weighted sum of normalized scores was tested in December 2026 and gave no gain worth keeping on the dev questions.
 
-**Cross-encoder rerank.** The bi-encoder and BM25 are fast but shallow. A cross-encoder reads the query and passage together and re-scores the top 30 fused candidates. The default is `cross-encoder/ms-marco-MiniLM-L-6-v2`: `BAAI/bge-reranker-base` took 21.5 s per query on this CPU against 1.4 s for MiniLM, measured on 30 real candidates. It can still be selected in `config/default.yaml`. Its sigmoid score is also the best signal we have for "is any of this actually relevant?", which drives abstention. (`bge-reranker-base` gave a 0.98 score to a flattened numeric table for "latest NVIDIA stock price"; MiniLM did not.)
+**Cross-encoder rerank.** The bi-encoder and BM25 are fast but shallow. A cross-encoder reads the query and passage together and re-scores the top 20 fused candidates, long ones in two halves. The default is `cross-encoder/ms-marco-MiniLM-L-6-v2`: `BAAI/bge-reranker-base` took 21.5 s per query on this CPU against 1.4 s for MiniLM, measured on 30 real candidates. It can still be selected in `config/default.yaml`. Its sigmoid score is also the best signal we have for "is any of this actually relevant?", which drives abstention. (`bge-reranker-base` gave a 0.98 score to a flattened numeric table for "latest NVIDIA stock price"; MiniLM did not.)
 
-**Abstention before generation.** If the top reranker score is below a threshold calibrated on the golden set (`scripts/calibrate_abstain.py`), the system refuses without calling the LLM. The refusal is then deterministic, and the call is never paid for. It does not depend on the LLM choosing to decline. With `gpt-4o-mini` and this prompt the model also declined by itself, so the measured gain here is cost and latency, not accuracy (see the table above). A middle "weak evidence" band still answers but returns `confidence: "low"`. An earlier version told the model in the prompt that the evidence was weak, and that made it refuse answerable questions (see the first-run note above). Leave-one-out numbers are reported next to the in-sample ones, because the thresholds are tuned on the same questions.
+**Abstention before generation.** If the mean of the top 3 reranker scores is below a threshold calibrated on dev questions (`scripts/calibrate_abstain.py`), the system refuses without calling the LLM. The refusal is then deterministic, and the call is never paid for. It does not depend on the LLM choosing to decline. With `gpt-4o-mini` and this prompt the model also declined by itself, so the measured gain here is cost and latency, not accuracy (see the table above). A middle "weak evidence" band still answers but returns `confidence: "low"`. An earlier version told the model in the prompt that the evidence was weak, and that made it refuse answerable questions (see the first-run note above). Leave-one-out numbers are reported next to the in-sample ones, because the thresholds are tuned on the same questions.
 
 **Degradation over failure.** Each dependency has a fallback, and the response's `degraded` field says which one was used. Each fallback has a fault-injection test in `tests/test_fault_injection.py`:
 
@@ -315,14 +363,16 @@ Lifecycle, consistency and access control are covered in [`docs/DESIGN.md`](docs
 - `eval/source/qa_set.golden.jsonl` holds 60 questions (45 answerable, 15 unanswerable) about 6 papers. The corpus adds 25 RAG/retrieval papers as distractors (`data/corpus.txt`).
 - `python -m scirag.eval.build_golden` re-labels each answerable question. It shows the LLM **all** chunks of the relevant papers, not only the ones our retriever finds, so the labels aren't biased toward our own system. The LLM picks 1–3 quotes (5–15 words) supporting the reference answer. A quote that isn't an exact substring is snapped to the most similar real window of the chunk it names, and kept only at ≥0.85 similarity, so every stored quote is verbatim source text. The output is `eval/golden.jsonl`, and every decision is logged in `eval/results/build_golden.log`.
 - `python -m scirag.eval.run_ablation` reports Recall@5/10, MRR and nDCG@10 per mode, with p50/p95 latency measured after a warm-up query. It also reports a paired bootstrap 95% CI (1,000 resamples over questions) for the Recall@10 difference.
-- `python scripts/calibrate_abstain.py --write-config` picks the abstention thresholds.
+- `eval/golden_drafted.jsonl` holds 167 more questions over all 31 papers, split into dev and test before any retrieval run. They are machine-drafted and model-reviewed, not human-reviewed; [`docs/EVAL_SET.md`](docs/EVAL_SET.md) describes how they were made and checked.
+- `python -m scirag.eval.compare_runs` compares two runs question by question, with paired bootstrap intervals (10,000 resamples).
+- `python scripts/calibrate_abstain.py --write-config` picks the abstention thresholds; `--split dev` and `--evaluate` keep calibration and testing apart.
 - `python -m scirag.eval.run_answer_eval` answers every question twice. Configuration A turns abstention and citation checking off; configuration B is the full system. An LLM judge labels each answer sentence as supported, unsupported or no-claim (rules in [`eval/judge_prompt.md`](eval/judge_prompt.md)). Ten random judgments go to [`eval/results/judge_spotcheck.md`](eval/results/judge_spotcheck.md) for manual checking.
 - `python -m scirag.eval.run_acl_eval` and `python -m scirag.eval.run_lifecycle_eval` produce the access-control and lifecycle tables (see their sections).
 - `python -m scirag.eval.report --readme` regenerates the tables above from `eval/results/*.json`. No number in this README is typed by hand.
 
 **Caveats.**
-- The set is small: 60 questions, written for the original 6 papers. CIs are wide.
-- The same questions were used to calibrate the abstention thresholds, to pick the per-paper cap setting, and to fix the weak-evidence behaviour. Treat the results as dev-set numbers, not a held-out test.
+- The original set is small: 60 questions, written for the original 6 papers. CIs are wide.
+- The same 60 questions were used to calibrate the November abstention thresholds, to pick the per-paper cap setting, and to fix the weak-evidence behaviour. Treat the results as dev-set numbers, not a held-out test.
 - Quotes were picked by `gpt-4o-mini` and snapped to verbatim text automatically. A hand spot-check found most relevant, but some only loosely so. One question (g018) got no valid quote and is left out of the retrieval metrics.
 - The judge (`gpt-4o`) comes from the same vendor as the generator (`gpt-4o-mini`).
 
@@ -353,7 +403,7 @@ docs/DESIGN.md     lifecycle, consistency and access-control design
 
 ## Future work
 
-- A larger, human-written question set with multiple annotators, and calibration on held-out questions.
+- Human review of the drafted questions by more than one annotator, and a larger set of unanswerable ones.
 - Better PDF parsing (layout models) for tables, equations and two-column edge cases; appendices whose headings don't say "Appendix" are currently dropped together with the references.
 - Query rewriting / multi-hop retrieval for comparison questions that span several papers.
 - An async ingest queue, and a streaming `/ask` endpoint.

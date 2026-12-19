@@ -1,11 +1,14 @@
 """What the reranker reads for one chunk, and how scores of split chunks are combined."""
 
+import sys
+from types import SimpleNamespace
+
 import pytest
 
 from scirag import runtime
 from scirag.chunk.models import Hit
 from scirag.retrieval import modes
-from scirag.retrieval.reranker import passage_inputs, score_hits, split_halves
+from scirag.retrieval.reranker import CrossEncoderReranker, passage_inputs, score_hits, split_halves
 
 LONG = " ".join(f"w{i}" for i in range(401))
 
@@ -56,3 +59,38 @@ def test_search_uses_the_settings(corpus, settings, monkeypatch):
     with_context, without = rr.seen
     assert all(t.count("\n") >= 2 for t in with_context)
     assert res.hits and set(without) == {t.split("\n", 2)[2] for t in with_context}
+
+
+def _fake_models(monkeypatch, argument: str, logits: list[float]) -> dict:
+    seen = {}
+
+    class Identity:
+        pass
+
+    class CrossEncoder:
+        def __init__(self, name, max_length, device):
+            seen["max_length"] = max_length
+
+    def predict(self, pairs, batch_size, show_progress_bar, **kwargs):
+        seen.update(kwargs)
+        return logits[: len(pairs)]
+
+    def predict_new(self, pairs, batch_size=16, show_progress_bar=False, activation_fn=None):
+        return predict(self, pairs, batch_size, show_progress_bar, activation_fn=activation_fn)
+
+    def predict_old(self, pairs, batch_size=16, show_progress_bar=False, activation_fct=None):
+        return predict(self, pairs, batch_size, show_progress_bar, activation_fct=activation_fct)
+
+    CrossEncoder.predict = predict_new if argument == "activation_fn" else predict_old
+    monkeypatch.setitem(sys.modules, "sentence_transformers", SimpleNamespace(CrossEncoder=CrossEncoder))
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "torch.nn", SimpleNamespace(Identity=Identity))
+    return seen
+
+
+@pytest.mark.parametrize("argument", ["activation_fn", "activation_fct"])
+def test_sigmoid_is_applied_even_when_every_logit_is_between_0_and_1(monkeypatch, argument):
+    seen = _fake_models(monkeypatch, argument, [0.0, 0.5])
+    scores = CrossEncoderReranker("any", max_length=128).score("q", ["a", "b"])
+    assert scores == pytest.approx([0.5, 0.6224593])
+    assert seen["max_length"] == 128 and type(seen[argument]).__name__ == "Identity"

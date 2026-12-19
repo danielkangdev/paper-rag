@@ -53,7 +53,7 @@ abstain:
   # Used only when the reranker is unavailable (degraded mode): dense cosine.
   dense_threshold_low: 0.6228
   dense_threshold_high: 0.6988
-  aggregate: mean_top3                    # max (top-1) | mean_top3; picked by calibration
+  aggregate: mean_top3              # max (top-1) | mean_top3; picked by calibration
   message: "I could not find evidence for this question in the indexed papers, so I won't answer it."
 
 qa:
