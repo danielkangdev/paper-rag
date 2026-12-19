@@ -22,6 +22,15 @@ On top of that core:
 
 Design notes and trade-offs: [`docs/DESIGN.md`](docs/DESIGN.md).
 
+## Results at a glance
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/retrieval-dark.svg">
+  <img alt="Recall@10 rises from 0.489 (dense) to 0.667 (hybrid + rerank); median latency rises from 20 ms to 2,542 ms" src="docs/img/retrieval-light.svg">
+</picture>
+
+Hybrid retrieval with reranking finds the most evidence, and the cross-encoder costs about 2.5 s per query on CPU. 44 questions over 31 papers; full table in [Retrieval ablation](#retrieval-ablation).
+
 ## Architecture
 
 ```mermaid
