@@ -20,7 +20,10 @@ reranker:
   provider: cross-encoder           # cross-encoder | lexical (fake, for tests/CI)
   # BAAI/bge-reranker-base measured 21.5 s/query on CPU (30 candidates) vs 1.4 s for this model.
   model_name: cross-encoder/ms-marco-MiniLM-L-6-v2
-  candidates: 30                    # how many RRF candidates get re-scored
+  candidates: 20                    # how many RRF candidates get re-scored
+  max_length: 512                   # tokens per (query, passage) pair; the rest is cut off
+  add_context: true                 # put title and section in front of the passage
+  split_long: true                  # score long chunks as two halves, keep the better score
 
 qdrant:
   url: null                         # e.g. http://localhost:6333; null = embedded local mode

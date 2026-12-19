@@ -109,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
             "chunk_tokens": s.chunk.target_tokens, "chunk_overlap": s.chunk.overlap_tokens,
             "top_k_dense": s.retrieve.top_k_dense, "top_k_sparse": s.retrieve.top_k_sparse,
             "rrf_k": s.retrieve.rrf_k, "rerank_candidates": s.reranker.candidates,
+            "rerank_max_length": s.reranker.max_length, "rerank_add_context": s.reranker.add_context,
+            "rerank_split_long": s.reranker.split_long,
             "max_per_paper": s.retrieve.max_per_paper, "k": args.k,
         },
         "modes": results,

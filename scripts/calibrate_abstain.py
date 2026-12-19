@@ -1,6 +1,9 @@
 """Calibrate abstention thresholds on the golden set.
 
-    python scripts/calibrate_abstain.py [--write-config]
+    python scripts/calibrate_abstain.py [--golden FILE --split dev] [--out FILE] [--write-config]
+    python scripts/calibrate_abstain.py --golden FILE --split test --evaluate CALIBRATION.json --out FILE
+
+The second form picks nothing: it reports refusal rates for thresholds chosen earlier.
 
 For every golden question, run hybrid_rerank retrieval and record the top-1
 reranker score and the top-1 dense cosine. For each signal, choose
@@ -95,6 +98,9 @@ def _j(c: dict) -> float:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--golden", default=str(GOLDEN_PATH))
+    ap.add_argument("--split", choices=("dev", "test"), default=None)
+    ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--evaluate", default=None, help="calibration JSON whose thresholds to test")
     ap.add_argument("--max-false-refusal", type=float, default=0.05)
     ap.add_argument("--write-config", action="store_true")
     args = ap.parse_args(argv)
@@ -102,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     keys = [f"{sig}_{agg}" for sig in ("rerank", "dense") for agg in AGGS]
     signals: dict[str, dict[str, list[float]]] = {k: {"pos": [], "neg": []} for k in keys}
     per_q = []
-    for it in load_golden(args.golden):
+    for it in load_golden(args.golden, args.split):
         res = search(it.question, mode="hybrid_rerank", top_k=10)
         row = {"qid": it.qid, "answerable": it.answerable, "degraded": res.degraded}
         side = "pos" if it.answerable else "neg"
@@ -116,13 +122,26 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{it.qid} {'ans' if it.answerable else 'NEG'} " +
               " ".join(f"{k}={row[k]:.3f}" for k in keys), file=sys.stderr)
 
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    source = {"golden": Path(args.golden).name, "split": args.split}
+    if args.evaluate:
+        used = json.loads(Path(args.evaluate).read_text(encoding="utf-8"))
+        sig, t = signals[f"rerank_{used['aggregate']}"], used["rerank"]["threshold_low"]
+        succ, fr = rates(sig["pos"], sig["neg"], t)
+        res = {**source, "calibration": Path(args.evaluate).name, "aggregate": used["aggregate"], "threshold_low": t,
+               "n_answerable": len(sig["pos"]), "n_unanswerable": len(sig["neg"]),
+               "abstain_success": succ, "false_refusal": fr, "per_question": per_q}
+        out.write_text(json.dumps(res, indent=2), encoding="utf-8")
+        print({k: v for k, v in res.items() if k != "per_question"})
+        return 0
+
     variants = {k: calibrate(v["pos"], v["neg"], args.max_false_refusal) for k, v in signals.items()}
     # Pick the aggregation by leave-one-out quality of the reranker signal; ties -> max.
     agg = max(AGGS, key=lambda a: (_j(variants[f"rerank_{a}"]), a == "max"))
-    cal = {"aggregate": agg, "rerank": variants[f"rerank_{agg}"], "dense": variants[f"dense_{agg}"],
+    cal = {**source, "aggregate": agg, "rerank": variants[f"rerank_{agg}"], "dense": variants[f"dense_{agg}"],
            "variants": variants, "max_false_refusal": args.max_false_refusal, "per_question": per_q}
-    Path(OUT).parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(cal, indent=2), encoding="utf-8")
+    out.write_text(json.dumps(cal, indent=2), encoding="utf-8")
     print(f"chosen aggregate: {agg}")
     for name, c in variants.items():
         print(f"{name}: low={c['threshold_low']} high={c['threshold_high']} "
@@ -131,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.write_config:
         _write_config(cal)
         print(f"updated thresholds in {DEFAULT_CONFIG_PATH}")
-    print(f"wrote {OUT}")
+    print(f"wrote {out}")
     return 0
 
 
