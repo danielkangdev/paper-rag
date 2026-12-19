@@ -51,5 +51,5 @@ def test_evaluate_uses_frozen_thresholds_and_only_its_split(tmp_path, monkeypatc
 
 def test_readme_matches_the_result_files():
     text = report.README.read_text(encoding="utf-8")
-    for table in (report.split_rerank_table(), report.abstain_update_table()):
+    for table in (report.split_rerank_table(), report.ablate_table(), report.abstain_update_table()):
         assert table and table in text

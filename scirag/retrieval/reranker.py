@@ -5,10 +5,10 @@
 but was ~15x slower on CPU) and returns sigmoid scores in [0, 1].
 ``LexicalReranker`` is a dependency-free fake for tests/CI.
 
-``passage_inputs`` decides what the model reads for one chunk. Most chunks are about 460
-tokens long, and roughly a third did not fit next to the query in MiniLM's 512 tokens, so
-their ends were never read. Long chunks are therefore scored as two overlapping halves and
-keep the better score (MaxP, Dai & Callan 2019), each with the paper title and section in front.
+``passage_inputs`` decides what the model reads for one chunk. By default that is the passage
+alone, cut off at 512 tokens, which loses the end of roughly a third of the chunks. With
+``split_long``, long chunks are scored as two overlapping halves and keep the better score
+(MaxP, Dai & Callan 2019); ``add_context`` puts the paper title and section in front.
 """
 
 from __future__ import annotations

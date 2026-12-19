@@ -39,9 +39,9 @@ class Reranker(BaseModel):
     provider: str = "cross-encoder"
     model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     max_length: int = 512  # tokens per (query, passage) pair; the rest is cut off
-    candidates: int = 20
-    add_context: bool = True  # put title and section in front of the passage
-    split_long: bool = True  # score long chunks in two halves and keep the better score
+    candidates: int = 30
+    add_context: bool = False  # put title and section in front of the passage
+    split_long: bool = False  # score long chunks in two halves and keep the better score
 
 
 class Qdrant(BaseModel):

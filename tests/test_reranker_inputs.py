@@ -53,6 +53,7 @@ def test_a_match_in_either_half_decides_the_score(needle):
 def test_search_uses_the_settings(corpus, settings, monkeypatch):
     rr = Recorder()
     monkeypatch.setattr(runtime, "reranker", lambda: rr)
+    settings.reranker.add_context = True
     modes.search("what do reflection tokens do", top_k=3)
     settings.reranker.add_context = False
     res = modes.search("what do reflection tokens do", top_k=3)

@@ -3,6 +3,7 @@
     python scripts/explore_dev.py first                      # dense / BM25 / fusion variants, no reranker
     python scripts/explore_dev.py score --input prod         # score candidates with one reranker + input (cached)
     python scripts/explore_dev.py rank --input prod          # rank from cached scores: depth and score mixing
+    python scripts/explore_dev.py ablate --out NAME          # each reranker change alone and combined (cached scores)
 
 Only the dev split of the drafted set is loaded, so nothing here can be tuned on test questions.
 Caches go to .cache/explore (gitignored); `score` saves after every question and resumes.
@@ -12,6 +13,7 @@ Results guide the choice of settings. Reported numbers come from run_ablation on
 from __future__ import annotations
 
 import argparse
+import json
 import pickle
 import sqlite3
 import sys
@@ -21,7 +23,7 @@ import numpy as np
 from scirag import runtime
 from scirag.config import PROJECT_ROOT, get_settings
 from scirag.eval.dataset import DRAFTED_PATH, evidence_hit_vector, load_golden
-from scirag.eval.metrics import mean, mrr, ndcg_at_k, recall_at_k
+from scirag.eval.metrics import mean, mrr, ndcg_at_k, paired_bootstrap_ci, recall_at_k
 from scirag.retrieval.sparse import build_match_query
 
 CACHE = PROJECT_ROOT / ".cache" / "explore"
@@ -50,6 +52,7 @@ INPUTS = {
     "text": lambda title, section, text: [text],
     "prod": lambda title, section, text: [f"{title}\n{section}\n{text}"],
     "half": lambda title, section, text: [f"{title}\n{section}\n{w}" for w in halves(text)],
+    "bare_half": lambda title, section, text: halves(text),
     "w150": lambda title, section, text: [f"{title}\n{section}\n{w}" for w in windows(text)],
 }
 
@@ -191,17 +194,52 @@ def rank(lab: Lab, args) -> None:
             lab.report(f"depth={depth} mix={mix}", ranked)
 
 
+def ablate(lab: Lab, args) -> None:
+    """All eight on/off combinations of the three changes, against the default setup."""
+    names = {(False, False): "text", (True, False): "prod", (False, True): "bare_half", (True, True): "half"}
+    runs = []
+    for (context, split), args.input in names.items():
+        cache = pickle.loads(_scores_path(args).read_bytes())
+        for depth in (30, 20):
+            rows = []
+            for it in lab.items:
+                q, n = it.question, len(it.evidence)
+                c = candidates(lab, q, args)
+                ids = [*sorted((d for d, _ in c[:depth]), key=lambda d: -cache[q, d]), *(d for d, _ in c[depth:])]
+                hits = [evidence_hit_vector(lab.rows[d][1], lab.rows[d][4], it.evidence) for d in ids[:10]]
+                rows.append({"qid": it.qid, "n_evidence": n, "recall@5": recall_at_k(hits, n, 5),
+                             "recall@10": recall_at_k(hits, n, 10), "mrr": mrr(hits), "ndcg@10": ndcg_at_k(hits, n, 10)})
+            runs.append({"candidates": depth, "add_context": context, "split_long": split, "per_question": rows})
+    base = runs[0]["per_question"]
+    for r in runs:
+        rows = r["per_question"]
+        for m in ("recall@5", "recall@10", "mrr", "ndcg@10"):
+            r[m] = mean([x[m] for x in rows])
+            r[f"{m}_vs_default"] = paired_bootstrap_ci([x[m] for x in base], [x[m] for x in rows], n_resamples=10_000)
+        for label, keep in (("one", lambda n: n == 1), ("several", lambda n: n > 1)):
+            part = [x["recall@10"] for x in rows if keep(x["n_evidence"])]
+            r[f"recall@10_{label}"], r[f"n_{label}"] = mean(part), len(part)
+        print(r["candidates"], f"context={r['add_context']!s:5} split={r['split_long']!s:5}",
+              *(f"{m} {r[m]:.3f}" for m in ("recall@5", "recall@10", "mrr", "ndcg@10")),
+              f"| R10 one ({r['n_one']}) {r['recall@10_one']:.3f} several ({r['n_several']}) {r['recall@10_several']:.3f}")
+    if args.out:
+        path = PROJECT_ROOT / "eval" / "results" / f"{args.out}.json"
+        path.write_text(json.dumps({"golden": DRAFTED_PATH.name, "split": "dev", "model": args.model, "runs": runs}, indent=2),
+                        encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=("first", "score", "rank"))
+    ap.add_argument("step", choices=("first", "score", "rank", "ablate"))
     ap.add_argument("--model", default="cross-encoder/ms-marco-MiniLM-L-6-v2")
     ap.add_argument("--max-length", type=int, default=512)
     ap.add_argument("--input", choices=sorted(INPUTS), default="text")
     ap.add_argument("--dense-inputs", nargs="*", choices=sorted(INPUTS), default=["prod"])
     ap.add_argument("--alpha", type=float, default=None, help="convex fusion weight; default is RRF k=60")
     ap.add_argument("--depth", type=int, default=30)
+    ap.add_argument("--out", default=None, help="result file name for `ablate`")
     args = ap.parse_args(argv)
-    {"first": first, "score": score, "rank": rank}[args.step](Lab(), args)
+    {"first": first, "score": score, "rank": rank, "ablate": ablate}[args.step](Lab(), args)
     return 0
 
 

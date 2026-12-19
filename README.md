@@ -39,7 +39,7 @@ Real output from the CLI, with colours added and waits cut. The latencies shown 
   <img alt="Recall@10 rises from 0.489 (dense) to 0.667 (hybrid + rerank); median latency rises from 20 ms to 2,542 ms" src="docs/img/retrieval-light.svg">
 </picture>
 
-Hybrid retrieval with reranking finds the most evidence, and the cross-encoder costs about 2.5 s per query on CPU. 44 questions over 31 papers; full table in [Retrieval ablation](#retrieval-ablation). The chart shows the November setup. The reranker input has changed since: see [December update](#december-update-the-reranker-reads-the-whole-chunk).
+Hybrid retrieval with reranking finds the most evidence, and the cross-encoder costs about 2.5 s per query on CPU. 44 questions over 31 papers; full table in [Retrieval ablation](#retrieval-ablation). A variant that ranks better on some questions and worse on others is described under [Tested alternative](#tested-alternative-scoring-the-whole-chunk).
 
 ## Architecture
 
@@ -60,8 +60,8 @@ flowchart LR
         S1 --> R[RRF k=60]
         S2 --> R
         R --> HY[hydrate from SQLite:<br/>re-check version + ACL]
-        HY --> RR[MiniLM-L6 cross-encoder<br/>top 20, long chunks in two halves]
-        RR --> AB{abstain?<br/>top rerank scores}
+        HY --> RR[MiniLM-L6 cross-encoder<br/>top 30]
+        RR --> AB{abstain?<br/>top-1 rerank score}
         AB -- no_evidence --> X[refuse, no LLM call]
         AB -- weak / confident --> EV[select ≤5 passages,<br/>≤3 per paper]
         EV --> L[LLM, cites E1..En]
@@ -96,8 +96,6 @@ Recall@10, `hybrid_rerank` − `dense`: **+0.178** (paired bootstrap 95% CI [+0.
 44 answerable questions / 121 evidence quotes; corpus 31 papers / 797 chunks; embedding `BAAI/bge-small-en-v1.5`, reranker `cross-encoder/ms-marco-MiniLM-L-6-v2`, CPU. Source: `eval/results/ablation_2026-11-16.json`.
 <!-- ablation:end -->
 
-This table is the November setup: 30 candidates, passage text only.
-
 **A negative result worth keeping.** The plan capped hybrid results at 2 chunks per paper, for diversity. Measured, the cap hurt: most questions need 2–3 passages from the *same* paper, and the cap pushed them below rank 10. Retrieval now runs uncapped (`retrieve.max_per_paper: 0`), and diversity is enforced only when choosing the ≤5 passages for the LLM (max 3 per paper).
 
 <!-- cap:start -->
@@ -109,14 +107,14 @@ This table is the November setup: 30 candidates, passage text only.
 Source: `eval/results/ablation_2026-11-16_cap2.json` vs `eval/results/ablation_2026-11-16.json`.
 <!-- cap:end -->
 
-### December update: the reranker reads the whole chunk
+### Tested alternative: scoring the whole chunk
 
-MiniLM reads at most 512 tokens, query included, and about a third of the chunks were longer than that, so their ends were never scored. Chunks over 180 words are now scored as two overlapping halves, and the better score counts ([MaxP, Dai & Callan 2019](https://arxiv.org/abs/1905.09217)). Each half starts with the paper title and section. Only the top 20 fused candidates are scored instead of 30. The model is the same.
+MiniLM reads at most 512 tokens, query included, and about a third of the chunks are longer than that, so their ends are never scored. A variant scores chunks over 180 words as two overlapping halves and keeps the better score ([MaxP, Dai & Callan 2019](https://arxiv.org/abs/1905.09217)), puts the paper title and section in front of each half, and scores the top 20 fused candidates instead of 30. The model is the same.
 
-The settings were chosen on 54 dev questions and [written down](eval/results/frozen_2026-12-19.md) before this test run:
+Its settings were chosen on 54 dev questions and [written down](eval/results/frozen_2026-12-19.md) before this test run:
 
 <!-- split-rerank:start -->
-| Question set | Metric | Before | After | Difference [95% CI] | Better / worse |
+| Question set | Metric | Default | Alternative | Difference [95% CI] | Better / worse |
 | --- | --- | ---: | ---: | --- | ---: |
 | drafted, test split (81) | Recall@5 | 0.796 | 0.833 | +0.037 [-0.025, +0.105] | 6 / 3 |
 |  | Recall@10 | 0.864 | 0.852 | -0.012 [-0.062, +0.037] | 2 / 4 |
@@ -130,12 +128,33 @@ The settings were chosen on 54 dev questions and [written down](eval/results/fro
 Mode `hybrid_rerank`; paired bootstrap over questions. Sources: `eval/results/compare_2026-12-19_split_test.json`, `eval/results/compare_2026-12-19_split_orig.json`.
 <!-- split-rerank:end -->
 
-- **The result is mixed.** On the new test questions the right passage ranks clearly higher (MRR, nDCG@10), while Recall@10 did not improve. On the original questions Recall@10 fell, and the interval excludes zero; the other three metrics also went down, but within noise.
-- **The two sets ask for different things.** 73 of the 81 new test questions need one passage; 42 of the 44 original ones have two or three labelled quotes. So the change looks good for finding one answer and bad for collecting several passages. That is a reading of the results, not something tested separately. No setting was changed after seeing them.
-- **To get the November behaviour back**, set `reranker.candidates: 30`, `add_context: false` and `split_long: false`.
-- **The test questions are machine-drafted and model-reviewed, not human-reviewed.** Their labels were corrected after one earlier test run of the old setup; the table scores both setups on the corrected labels. The corrections were made from the papers, without looking at retrieval results, and are [logged](eval/drafted_review_log.jsonl). The original 44 questions were used to develop earlier versions, so they are not a clean held-out set. [More on both sets](docs/EVAL_SET.md).
-- **Cost.** Up to 40 scored inputs per query, against 30 before, though each split input is shorter. Latency is not measured yet: the result files contain timings, but the laptop was busy with other jobs.
+**The result is mixed, so it is an option and not the default.** On the new test questions the right passage ranks higher: the intervals for MRR and nDCG@10 exclude zero, while Recall@10 did not improve. On the original questions it loses Recall@10, and that interval excludes zero too.
+
+One hypothesis: 73 of the 81 new test questions need one passage, while 42 of the 44 original ones have two or three labelled quotes, so the variant may be better at finding one answer and worse at collecting several passages. The test runs can't confirm this, because the sets also differ in other ways.
+
+Each change was then tried alone on the dev questions, after the test runs:
+
+<!-- ablate:start -->
+| Candidates | Title + section | Halves | nDCG@10 | Recall@10 | one passage (49) | several (5) |
+| ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 30 | no | no | 0.655 | 0.889 | 0.898 | 0.800 |
+| 20 | no | no | 0.670 | 0.907 | 0.918 | 0.800 |
+| 30 | yes | no | 0.712 | 0.926 | 0.939 | 0.800 |
+| 20 | yes | no | 0.722 | 0.926 | 0.939 | 0.800 |
+| 30 | no | yes | 0.728 | 0.944 | 0.959 | 0.800 |
+| 20 | no | yes | 0.733 | 0.944 | 0.959 | 0.800 |
+| 30 | yes | yes | 0.781 | 0.926 | 0.939 | 0.800 |
+| 20 | yes | yes | 0.789 | 0.944 | 0.959 | 0.800 |
+
+Dev split, `hybrid_rerank`; the last two columns are Recall@10 by number of passages needed. Source: `eval/results/ablate_rerank_2026-12-19_dev.json`.
+<!-- ablate:end -->
+
+Title and section, and the halves, each raise nDCG@10 on dev, and together they raise it most; going from 30 to 20 candidates matters little. The dev set can't test the hypothesis: only 5 of its questions need several passages, and their recall is the same in every row.
+
+- **The new questions are machine-drafted and model-reviewed, not human-reviewed.** Their labels were corrected after one earlier test run of the default setup; the table scores both setups on the corrected labels. The corrections were made from the papers, without looking at retrieval results, and are [logged](eval/drafted_review_log.jsonl). The original 44 questions were used to develop the system, so they are not a clean held-out set. [More on both sets](docs/EVAL_SET.md).
+- **Cost.** Up to 40 scored inputs per query against 30, though each split input is shorter. Latency is not measured yet: the result files contain timings, but the laptop was busy with other jobs.
 - **Dev numbers are optimistic**, because dev chose the settings. They are in [`explore_dev_2026-12-19.md`](eval/results/explore_dev_2026-12-19.md), with everything that was tried.
+- **To use it**, set `candidates: 20`, `add_context: true` and `split_long: true` under `reranker`, with the abstention thresholds listed next to them in `config/default.yaml`.
 
 What did not help on dev: the newer `ettin-reranker-17m` and `-32m` models scored below MiniLM on the same input, and a weighted sum of normalized scores in place of RRF, other BM25 field weights, and mixing the first-stage score into the final order gave no gain worth keeping.
 
@@ -160,21 +179,19 @@ Sentences the judge left unlabelled (excluded, never counted as unsupported): A 
 First run (`eval/results/answer_eval_2026-11-16_v1_weakhint.json`): with a prompt hint on weak evidence, B wrongly refused 15.6% of answerable questions; the `gpt-4o-mini` judge rated almost every sentence supported. Both were fixed before the run above (hint removed; judge switched, refusal sentences post-checked); see `eval/judge_prompt.md`.
 <!-- answer-v1:end -->
 
-The answer evaluation above was run with the November retrieval setup and has not been repeated.
-
-Abstention calibration, November setup:
+Abstention calibration:
 <!-- abstain:start -->
 Signal: top-1 reranker score (chosen over the alternative by leave-one-out). `threshold_low` = **0.045** (in-sample: refuses 100.0% of unanswerable, wrongly refuses 0.0% of answerable; leave-one-out: 100.0% / 0.0%). Source: `eval/results/abstain_calibration.json`.
 <!-- abstain:end -->
 
-**The perfect score above came from easy questions.** Most of the 15 original unanswerable questions are far off topic (weather, stock prices). The new set asks about real methods the papers don't explain and includes false premises, and there about half get past the threshold. The signal is now the mean of the top 3 reranker scores, calibrated on the dev split only (`eval/results/abstain_calibration_2026-12-19_dev.json`). Recalibrating did not fix this: on the test split it refused one unanswerable question fewer and two answerable ones fewer, which is within noise. Each row uses its own retrieval setup and threshold:
+**That perfect score does not carry over to harder questions.** Most of the 15 original unanswerable questions are far off topic (weather, stock prices). The new set asks about real methods the papers don't explain and includes false premises, and there about half get past the threshold. Recalibrating on the dev split for the alternative reranker setup did not fix it:
 
 <!-- abstain-update:start -->
 | Questions | Threshold | Unanswerable refused | Answerable wrongly refused |
 | --- | ---: | ---: | ---: |
-| drafted test, before | 0.045 | 10 of 19 (52.6%) | 6 of 81 (7.4%) |
-| drafted test, after | 0.013 | 9 of 19 (47.4%) | 4 of 81 (4.9%) |
-| original, after | 0.013 | 15 of 15 (100.0%) | 0 of 45 (0.0%) |
+| drafted test, default | 0.045 | 10 of 19 (52.6%) | 6 of 81 (7.4%) |
+| drafted test, alternative | 0.013 | 9 of 19 (47.4%) | 4 of 81 (4.9%) |
+| original, alternative | 0.013 | 15 of 15 (100.0%) | 0 of 45 (0.0%) |
 
 Sources: `eval/results/abstain_eval_2026-12-19_before_test.json`, `eval/results/abstain_eval_2026-12-19_test.json`, `eval/results/abstain_eval_2026-12-19_orig.json`.
 <!-- abstain-update:end -->
@@ -339,9 +356,9 @@ Lifecycle, consistency and access control are covered in [`docs/DESIGN.md`](docs
 
 **RRF instead of score blending.** Cosine similarity and bm25 live on incomparable scales, and any weighted sum needs tuning per corpus. Reciprocal Rank Fusion (k=60) uses only ranks, has one robust parameter, and lets either side drop out cleanly when it fails. A tuned weighted sum of normalized scores was tested in December 2026 and gave no gain worth keeping on the dev questions.
 
-**Cross-encoder rerank.** The bi-encoder and BM25 are fast but shallow. A cross-encoder reads the query and passage together and re-scores the top 20 fused candidates, long ones in two halves. The default is `cross-encoder/ms-marco-MiniLM-L-6-v2`: `BAAI/bge-reranker-base` took 21.5 s per query on this CPU against 1.4 s for MiniLM, measured on 30 real candidates. It can still be selected in `config/default.yaml`. Its sigmoid score is also the best signal we have for "is any of this actually relevant?", which drives abstention. (`bge-reranker-base` gave a 0.98 score to a flattened numeric table for "latest NVIDIA stock price"; MiniLM did not.)
+**Cross-encoder rerank.** The bi-encoder and BM25 are fast but shallow. A cross-encoder reads the query and passage together and re-scores the top 30 fused candidates. The default is `cross-encoder/ms-marco-MiniLM-L-6-v2`: `BAAI/bge-reranker-base` took 21.5 s per query on this CPU against 1.4 s for MiniLM, measured on 30 real candidates. It can still be selected in `config/default.yaml`. Its sigmoid score is also the best signal we have for "is any of this actually relevant?", which drives abstention. (`bge-reranker-base` gave a 0.98 score to a flattened numeric table for "latest NVIDIA stock price"; MiniLM did not.)
 
-**Abstention before generation.** If the mean of the top 3 reranker scores is below a threshold calibrated on dev questions (`scripts/calibrate_abstain.py`), the system refuses without calling the LLM. The refusal is then deterministic, and the call is never paid for. It does not depend on the LLM choosing to decline. With `gpt-4o-mini` and this prompt the model also declined by itself, so the measured gain here is cost and latency, not accuracy (see the table above). A middle "weak evidence" band still answers but returns `confidence: "low"`. An earlier version told the model in the prompt that the evidence was weak, and that made it refuse answerable questions (see the first-run note above). Leave-one-out numbers are reported next to the in-sample ones, because the thresholds are tuned on the same questions.
+**Abstention before generation.** If the top reranker score is below a threshold calibrated on the golden set (`scripts/calibrate_abstain.py`), the system refuses without calling the LLM. The refusal is then deterministic, and the call is never paid for. It does not depend on the LLM choosing to decline. With `gpt-4o-mini` and this prompt the model also declined by itself, so the measured gain here is cost and latency, not accuracy (see the table above). A middle "weak evidence" band still answers but returns `confidence: "low"`. An earlier version told the model in the prompt that the evidence was weak, and that made it refuse answerable questions (see the first-run note above). Leave-one-out numbers are reported next to the in-sample ones, because the thresholds are tuned on the same questions.
 
 **Degradation over failure.** Each dependency has a fallback, and the response's `degraded` field says which one was used. Each fallback has a fault-injection test in `tests/test_fault_injection.py`:
 
@@ -372,7 +389,7 @@ Lifecycle, consistency and access control are covered in [`docs/DESIGN.md`](docs
 
 **Caveats.**
 - The original set is small: 60 questions, written for the original 6 papers. CIs are wide.
-- The same 60 questions were used to calibrate the November abstention thresholds, to pick the per-paper cap setting, and to fix the weak-evidence behaviour. Treat the results as dev-set numbers, not a held-out test.
+- The same 60 questions were used to calibrate the abstention thresholds, to pick the per-paper cap setting, and to fix the weak-evidence behaviour. Treat the results as dev-set numbers, not a held-out test.
 - Quotes were picked by `gpt-4o-mini` and snapped to verbatim text automatically. A hand spot-check found most relevant, but some only loosely so. One question (g018) got no valid quote and is left out of the retrieval metrics.
 - The judge (`gpt-4o`) comes from the same vendor as the generator (`gpt-4o-mini`).
 

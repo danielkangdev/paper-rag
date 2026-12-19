@@ -147,6 +147,9 @@ def update_readme() -> None:
     upd = split_rerank_table()
     if upd:
         text = _inject(text, "split-rerank", upd)
+    abl_dev = ablate_table()
+    if abl_dev:
+        text = _inject(text, "ablate", abl_dev)
     neg = abstain_update_table()
     if neg:
         text = _inject(text, "abstain-update", neg)
@@ -163,11 +166,11 @@ SPLIT_RUNS = (("drafted, test split", "compare_2026-12-19_split_test.json"),
 
 
 def split_rerank_table() -> str | None:
-    """Before/after for split scoring: one row per question set and metric, with paired intervals."""
+    """Default against split scoring: one row per question set and metric, with paired intervals."""
     found = [(label, name, d) for label, name in SPLIT_RUNS if (d := _load(name))]
     if not found:
         return None
-    lines = ["| Question set | Metric | Before | After | Difference [95% CI] | Better / worse |",
+    lines = ["| Question set | Metric | Default | Alternative | Difference [95% CI] | Better / worse |",
              "| --- | --- | ---: | ---: | --- | ---: |"]
     for label, _, d in found:
         for i, (key, title) in enumerate((("recall@5", "Recall@5"), ("recall@10", "Recall@10"),
@@ -180,10 +183,25 @@ def split_rerank_table() -> str | None:
     return "\n".join([*lines, "", f"Mode `hybrid_rerank`; paired bootstrap over questions. Sources: {srcs}."])
 
 
+def ablate_table() -> str | None:
+    """Each reranker change alone and combined, on dev, with recall split by evidence count."""
+    d = _load("ablate_rerank_2026-12-19_dev.json")
+    if d is None:
+        return None
+    one, several = d["runs"][0]["n_one"], d["runs"][0]["n_several"]
+    lines = [f"| Candidates | Title + section | Halves | nDCG@10 | Recall@10 | one passage ({one}) | several ({several}) |",
+             "| ---: | --- | --- | ---: | ---: | ---: | ---: |"]
+    for r in d["runs"]:
+        lines.append(f"| {r['candidates']} | {'yes' if r['add_context'] else 'no'} | {'yes' if r['split_long'] else 'no'} "
+                     f"| {r['ndcg@10']:.3f} | {r['recall@10']:.3f} | {r['recall@10_one']:.3f} | {r['recall@10_several']:.3f} |")
+    return "\n".join([*lines, "", "Dev split, `hybrid_rerank`; the last two columns are Recall@10 by number of passages "
+                      "needed. Source: `eval/results/ablate_rerank_2026-12-19_dev.json`."])
+
+
 def abstain_update_table() -> str | None:
-    names = (("drafted test, before", "abstain_eval_2026-12-19_before_test.json"),
-             ("drafted test, after", "abstain_eval_2026-12-19_test.json"),
-             ("original, after", "abstain_eval_2026-12-19_orig.json"))
+    names = (("drafted test, default", "abstain_eval_2026-12-19_before_test.json"),
+             ("drafted test, alternative", "abstain_eval_2026-12-19_test.json"),
+             ("original, alternative", "abstain_eval_2026-12-19_orig.json"))
     found = [(label, name, d) for label, name in names if (d := _load(name))]
     if not found:
         return None
