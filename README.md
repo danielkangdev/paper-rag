@@ -1,6 +1,15 @@
 # scirag
 
-[![ci](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml)
+[![CI](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+![FastAPI](https://img.shields.io/badge/FastAPI-REST-009688?logo=fastapi&logoColor=white)
+![MCP: 9 tools](https://img.shields.io/badge/MCP-9%20tools-000000?logo=modelcontextprotocol&logoColor=white)
+![Qdrant](https://img.shields.io/badge/Qdrant-vector%20search-DC244C?logo=qdrant&logoColor=white)
+![SQLite FTS5](https://img.shields.io/badge/SQLite-FTS5-003B57?logo=sqlite&logoColor=white)
+![Prometheus](https://img.shields.io/badge/metrics-Prometheus-E6522C?logo=prometheus&logoColor=white)
+[![Docker Compose](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
+![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64?logo=ruff&logoColor=black)
 
 Knowledge retrieval for people and AI agents, over research papers and internal documents (PDF, Markdown, text, meeting notes, chat logs). It uses hybrid retrieval (dense + BM25 + cross-encoder rerank), cites every claim as `[Title, §Section, p.N]`, refuses when the evidence is weak, and keeps working when any one of its dependencies fails. Runs on CPU.
 
