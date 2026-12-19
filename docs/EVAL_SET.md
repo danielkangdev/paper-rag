@@ -19,4 +19,6 @@ Results are always reported per file. They are never pooled, because the two set
 
 `python -m scirag.eval.check_drafted` fails unless every quote is verbatim in the parsed text of its paper (after the same whitespace, case and hyphenation normalization used in scoring) and fits in a single chunk, ids and questions are unique, and every item has a split and a provenance note.
 
+On 2026-12-19, before any test run of a changed retriever, a language model reviewed every item against the paper texts, without access to retrieval results. It is a model review, not a human one. It led to changes in 37 questions: 40 added alternatives, 5 reworded questions, 5 longer quotes and 4 corrected answers. Nine suggestions were not adopted. All 32 unanswerable questions were judged to have no answer in the corpus. Every change is in `eval/drafted_review_log.jsonl`. Baselines measured before this review (`ablation_2026-12-19_base_dev` and `base_test`) use the earlier labels, so the before/after comparison uses new baseline runs.
+
 Nobody has reviewed the questions by hand. Expect some awkward wording, and some facts whose other mentions were missed, which would make recall look lower than it is. Because each question was written from a passage, wording overlap with the source is higher than in real user queries, except for the paraphrased type.

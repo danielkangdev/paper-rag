@@ -103,11 +103,16 @@ class Lab:
             return np.array(runtime.embedder().encode_documents([x for _, x in pairs]), "f4"), [i for i, _ in pairs]
 
         vecs, owner = self._cached(f"dense_{variant}", docs)
-        qs = self._cached("queries", lambda: {
-            it.question: np.array(runtime.embedder().encode_query(it.question), "f4") for it in self.items})
         best = np.full(len(self.rows), -9.0)
-        np.maximum.at(best, owner, vecs @ qs[q])
+        np.maximum.at(best, owner, vecs @ self._query(q))
         return [(int(d), float(best[d])) for d in np.argsort(-best, kind="stable")[:k]]
+
+    def _query(self, q: str):
+        qs = self._cached("queries", dict)
+        if q not in qs:
+            qs[q] = np.array(runtime.embedder().encode_query(q), "f4")
+            (CACHE / "queries.pkl").write_bytes(pickle.dumps(qs))
+        return qs[q]
 
     def sparse(self, q: str, weights=PROD_BM25, k: int = 30) -> list[tuple[int, float]]:
         cols = "{title section text}" if weights[1] else "{title text}"
@@ -128,11 +133,11 @@ class Lab:
 
 
 def first(lab: Lab, args) -> None:
-    for v in ("prod", "w150"):
+    for v in args.dense_inputs:
         lab.report(f"dense {v}", lambda q, v=v: lab.dense(q, v))
     for w in (PROD_BM25, (1, 0, 1), (2, 0, 1), (0.5, 0.5, 1), (1, 1, 1), (2, 1, 1)):
         lab.report(f"bm25 title,section,text={w}", lambda q, w=w: lab.sparse(q, w))
-    for v in ("prod", "w150"):
+    for v in args.dense_inputs:
         for k, w in ((60, (1, 1)), (10, (1, 1)), (5, (1, 1)), (60, (1, 2)), (10, (1, 2)), (60, (1, 3))):
             lab.report(f"{v} rrf k={k} weights={w}", lambda q, v=v, k=k, w=w: rrf([lab.dense(q, v), lab.sparse(q)], k, w))
         for a in (0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8):
@@ -192,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", default="cross-encoder/ms-marco-MiniLM-L-6-v2")
     ap.add_argument("--max-length", type=int, default=512)
     ap.add_argument("--input", choices=sorted(INPUTS), default="text")
+    ap.add_argument("--dense-inputs", nargs="*", choices=sorted(INPUTS), default=["prod"])
     ap.add_argument("--alpha", type=float, default=None, help="convex fusion weight; default is RRF k=60")
     ap.add_argument("--depth", type=int, default=30)
     args = ap.parse_args(argv)
