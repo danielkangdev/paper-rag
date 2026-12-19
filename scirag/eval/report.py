@@ -194,8 +194,11 @@ def ablate_table() -> str | None:
     for r in d["runs"]:
         lines.append(f"| {r['candidates']} | {'yes' if r['add_context'] else 'no'} | {'yes' if r['split_long'] else 'no'} "
                      f"| {r['ndcg@10']:.3f} | {r['recall@10']:.3f} | {r['recall@10_one']:.3f} | {r['recall@10_several']:.3f} |")
-    return "\n".join([*lines, "", "Dev split, `hybrid_rerank`; the last two columns are Recall@10 by number of passages "
-                      "needed. Source: `eval/results/ablate_rerank_2026-12-19_dev.json`."])
+    return "\n".join([*lines, "", "Dev split. Computed by `scripts/explore_dev.py` from cached reranker scores, not by the search "
+                      "pipeline. Only the first and last rows were also run through the pipeline, with the same result for "
+                      "every question (`ablation_2026-12-19_before_dev.json`, `ablation_2026-12-19_split_dev.json`). The "
+                      "last two columns are Recall@10 by number of passages needed. Source: "
+                      "`eval/results/ablate_rerank_2026-12-19_dev.json`."])
 
 
 def abstain_update_table() -> str | None:
@@ -205,11 +208,11 @@ def abstain_update_table() -> str | None:
     found = [(label, name, d) for label, name in names if (d := _load(name))]
     if not found:
         return None
-    lines = ["| Questions | Threshold | Unanswerable refused | Answerable wrongly refused |",
-             "| --- | ---: | ---: | ---: |"]
+    lines = ["| Questions | Signal (reranker score) | Threshold | Unanswerable refused | Answerable wrongly refused |",
+             "| --- | --- | ---: | ---: | ---: |"]
     for label, _, d in found:
         n, p = d["n_unanswerable"], d["n_answerable"]
-        lines.append(f"| {label} | {d['threshold_low']:.3f} | {round(d['abstain_success'] * n)} of {n} "
+        lines.append(f"| {label} | {AGG_LABELS[d['aggregate']]} | {d['threshold_low']:.3f} | {round(d['abstain_success'] * n)} of {n} "
                      f"({_pct(d['abstain_success'])}) | {round(d['false_refusal'] * p)} of {p} ({_pct(d['false_refusal'])}) |")
     srcs = ", ".join(f"`eval/results/{name}`" for _, name, _ in found)
     return "\n".join([*lines, "", f"Sources: {srcs}."])
@@ -254,10 +257,13 @@ def cap_comparison(capped: dict, uncapped: dict, capped_file: str) -> str:
     return "\n".join(lines)
 
 
+AGG_LABELS = {"max": "top-1", "mean_top3": "mean of top-3"}
+
+
 def calibration_summary(cal: dict) -> str:
     r = cal["rerank"]
     loo = r.get("loocv", {})
-    agg = {"max": "top-1", "mean_top3": "mean of top-3"}.get(cal.get("aggregate", "max"), cal.get("aggregate"))
+    agg = AGG_LABELS[cal.get("aggregate", "max")]
     return (
         f"Signal: {agg} reranker score (chosen over the alternative by leave-one-out). "
         f"`threshold_low` = **{r['threshold_low']:.3f}** "

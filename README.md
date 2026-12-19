@@ -146,7 +146,7 @@ Each change was then tried alone on the dev questions, after the test runs:
 | 30 | yes | yes | 0.781 | 0.926 | 0.939 | 0.800 |
 | 20 | yes | yes | 0.789 | 0.944 | 0.959 | 0.800 |
 
-Dev split, `hybrid_rerank`; the last two columns are Recall@10 by number of passages needed. Source: `eval/results/ablate_rerank_2026-12-19_dev.json`.
+Dev split. Computed by `scripts/explore_dev.py` from cached reranker scores, not by the search pipeline. Only the first and last rows were also run through the pipeline, with the same result for every question (`ablation_2026-12-19_before_dev.json`, `ablation_2026-12-19_split_dev.json`). The last two columns are Recall@10 by number of passages needed. Source: `eval/results/ablate_rerank_2026-12-19_dev.json`.
 <!-- ablate:end -->
 
 Title and section, and the halves, each raise nDCG@10 on dev, and together they raise it most; going from 30 to 20 candidates matters little. The dev set can't test the hypothesis: only 5 of its questions need several passages, and their recall is the same in every row.
@@ -154,7 +154,7 @@ Title and section, and the halves, each raise nDCG@10 on dev, and together they 
 - **The new questions are machine-drafted and model-reviewed, not human-reviewed.** Their labels were corrected after one earlier test run of the default setup; the table scores both setups on the corrected labels. The corrections were made from the papers, without looking at retrieval results, and are [logged](eval/drafted_review_log.jsonl). The original 44 questions were used to develop the system, so they are not a clean held-out set. [More on both sets](docs/EVAL_SET.md).
 - **Cost.** Up to 40 scored inputs per query against 30, though each split input is shorter. Latency is not measured yet: the result files contain timings, but the laptop was busy with other jobs.
 - **Dev numbers are optimistic**, because dev chose the settings. They are in [`explore_dev_2026-12-19.md`](eval/results/explore_dev_2026-12-19.md), with everything that was tried.
-- **To use it**, set `candidates: 20`, `add_context: true` and `split_long: true` under `reranker`, with the abstention thresholds listed next to them in `config/default.yaml`.
+- **To use it**, set `candidates: 20`, `add_context: true` and `split_long: true` under `reranker` in `config/default.yaml`. Its scores are different, so also set `aggregate: mean_top3` and the four thresholds given in that file's comment, under `abstain` (under `reranker` they would be silently ignored).
 
 What did not help on dev: the newer `ettin-reranker-17m` and `-32m` models scored below MiniLM on the same input, and a weighted sum of normalized scores in place of RRF, other BM25 field weights, and mixing the first-stage score into the final order gave no gain worth keeping.
 
@@ -187,11 +187,11 @@ Signal: top-1 reranker score (chosen over the alternative by leave-one-out). `th
 **That perfect score does not carry over to harder questions.** Most of the 15 original unanswerable questions are far off topic (weather, stock prices). The new set asks about real methods the papers don't explain and includes false premises, and there about half get past the threshold. Recalibrating on the dev split for the alternative reranker setup did not fix it:
 
 <!-- abstain-update:start -->
-| Questions | Threshold | Unanswerable refused | Answerable wrongly refused |
-| --- | ---: | ---: | ---: |
-| drafted test, default | 0.045 | 10 of 19 (52.6%) | 6 of 81 (7.4%) |
-| drafted test, alternative | 0.013 | 9 of 19 (47.4%) | 4 of 81 (4.9%) |
-| original, alternative | 0.013 | 15 of 15 (100.0%) | 0 of 45 (0.0%) |
+| Questions | Signal (reranker score) | Threshold | Unanswerable refused | Answerable wrongly refused |
+| --- | --- | ---: | ---: | ---: |
+| drafted test, default | top-1 | 0.045 | 10 of 19 (52.6%) | 6 of 81 (7.4%) |
+| drafted test, alternative | mean of top-3 | 0.013 | 9 of 19 (47.4%) | 4 of 81 (4.9%) |
+| original, alternative | mean of top-3 | 0.013 | 15 of 15 (100.0%) | 0 of 45 (0.0%) |
 
 Sources: `eval/results/abstain_eval_2026-12-19_before_test.json`, `eval/results/abstain_eval_2026-12-19_test.json`, `eval/results/abstain_eval_2026-12-19_orig.json`.
 <!-- abstain-update:end -->

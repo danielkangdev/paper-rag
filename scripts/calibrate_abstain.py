@@ -3,7 +3,8 @@
     python scripts/calibrate_abstain.py [--golden FILE --split dev] [--out FILE] [--write-config]
     python scripts/calibrate_abstain.py --golden FILE --split test --evaluate CALIBRATION.json --out FILE
 
-The second form picks nothing: it reports refusal rates for thresholds chosen earlier.
+The second form picks nothing: it reports refusal rates for thresholds chosen earlier. It stops if
+the reranker settings differ from the ones the thresholds were calibrated with.
 
 For every golden question, run hybrid_rerank retrieval and record the top-1
 reranker score and the top-1 dense cosine. For each signal, choose
@@ -25,7 +26,7 @@ import re
 import sys
 from pathlib import Path
 
-from scirag.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT
+from scirag.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, get_settings
 from scirag.eval.dataset import GOLDEN_PATH, load_golden
 from scirag.eval.metrics import percentile
 from scirag.rag.abstention import aggregate_scores
@@ -33,6 +34,21 @@ from scirag.retrieval.modes import search
 
 OUT = PROJECT_ROOT / "eval" / "results" / "abstain_calibration.json"
 AGGS = ("max", "mean_top3")
+
+
+def reranker_settings() -> dict:
+    """The settings that change reranker scores, and so the meaning of a threshold."""
+    return get_settings().reranker.model_dump(
+        include={"provider", "model_name", "max_length", "candidates", "add_context", "split_long"})
+
+
+def check_settings(calibration: dict, name: str) -> None:
+    then, now = calibration.get("reranker_settings"), reranker_settings()
+    if then is None:
+        print(f"warning: {name} does not record its reranker settings, so they can't be checked", file=sys.stderr)
+    elif then != now:
+        diff = {k: (then.get(k), now.get(k)) for k in {*then, *now} if then.get(k) != now.get(k)}
+        raise SystemExit(f"{name} was calibrated with other reranker settings (then, now): {diff}")
 
 
 def rates(pos: list[float], neg: list[float], t: float) -> tuple[float, float]:
@@ -105,6 +121,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--write-config", action="store_true")
     args = ap.parse_args(argv)
 
+    used = None
+    if args.evaluate:  # before the slow part
+        used = json.loads(Path(args.evaluate).read_text(encoding="utf-8"))
+        check_settings(used, Path(args.evaluate).name)
+
     keys = [f"{sig}_{agg}" for sig in ("rerank", "dense") for agg in AGGS]
     signals: dict[str, dict[str, list[float]]] = {k: {"pos": [], "neg": []} for k in keys}
     per_q = []
@@ -124,9 +145,8 @@ def main(argv: list[str] | None = None) -> int:
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    source = {"golden": Path(args.golden).name, "split": args.split}
-    if args.evaluate:
-        used = json.loads(Path(args.evaluate).read_text(encoding="utf-8"))
+    source = {"golden": Path(args.golden).name, "split": args.split, "reranker_settings": reranker_settings()}
+    if used:
         sig, t = signals[f"rerank_{used['aggregate']}"], used["rerank"]["threshold_low"]
         succ, fr = rates(sig["pos"], sig["neg"], t)
         res = {**source, "calibration": Path(args.evaluate).name, "aggregate": used["aggregate"], "threshold_low": t,

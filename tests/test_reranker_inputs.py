@@ -8,7 +8,14 @@ import pytest
 from scirag import runtime
 from scirag.chunk.models import Hit
 from scirag.retrieval import modes
-from scirag.retrieval.reranker import CrossEncoderReranker, passage_inputs, score_hits, split_halves
+from scirag.retrieval import reranker as reranker_module
+from scirag.retrieval.reranker import (
+    CrossEncoderReranker,
+    build_reranker,
+    passage_inputs,
+    score_hits,
+    split_halves,
+)
 
 LONG = " ".join(f"w{i}" for i in range(401))
 
@@ -95,3 +102,21 @@ def test_sigmoid_is_applied_even_when_every_logit_is_between_0_and_1(monkeypatch
     scores = CrossEncoderReranker("any", max_length=128).score("q", ["a", "b"])
     assert scores == pytest.approx([0.5, 0.6224593])
     assert seen["max_length"] == 128 and type(seen[argument]).__name__ == "Identity"
+
+
+def test_search_passes_split_long_through(corpus, settings, monkeypatch):
+    rr = Recorder()
+    monkeypatch.setattr(runtime, "reranker", lambda: rr)
+    monkeypatch.setattr(reranker_module, "SPLIT_ABOVE_WORDS", 5)
+    for split in (False, True):
+        settings.reranker.split_long = split
+        modes.search("what do reflection tokens do", top_k=3)
+    whole, split = rr.seen
+    assert len(split) > len(whole)
+
+
+def test_build_reranker_passes_max_length(settings, monkeypatch):
+    seen = _fake_models(monkeypatch, "activation_fn", [])
+    settings.reranker.provider, settings.reranker.max_length = "cross-encoder", 256
+    build_reranker()
+    assert seen["max_length"] == 256

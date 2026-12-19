@@ -3,6 +3,8 @@
 import importlib.util
 import json
 
+import pytest
+
 from scirag.config import PROJECT_ROOT
 from scirag.eval import report
 from scirag.eval.dataset import Evidence, GoldenItem, save_golden
@@ -33,7 +35,7 @@ def _search(question, mode, top_k):
     return SearchResult(question, mode, [h])
 
 
-def test_evaluate_uses_frozen_thresholds_and_only_its_split(tmp_path, monkeypatch):
+def test_evaluate_uses_frozen_thresholds_and_only_its_split(tmp_path, monkeypatch, settings):
     golden, frozen, out = tmp_path / "g.jsonl", tmp_path / "cal.json", tmp_path / "eval.json"
     _golden(golden)
     monkeypatch.setattr(cal, "search", _search)
@@ -47,6 +49,45 @@ def test_evaluate_uses_frozen_thresholds_and_only_its_split(tmp_path, monkeypatc
     e = json.loads(out.read_text(encoding="utf-8"))
     assert (e["threshold_low"], e["abstain_success"], e["false_refusal"]) == (0.05, 0.0, 0.0)
     assert {q["qid"][:4] for q in e["per_question"]} == {"test"}
+
+
+def _frozen(path, aggregate, **extra):
+    path.write_text(json.dumps({"aggregate": aggregate, "rerank": {"threshold_low": 0.5}, **extra}), encoding="utf-8")
+
+
+def test_evaluate_uses_the_aggregate_of_the_calibration(tmp_path, monkeypatch, settings):
+    def three_hits(question, mode, top_k):
+        hits = [_hit(c, "text") for c in "abc"]
+        for h, s in zip(hits, (0.9, 0.1, 0.1)):  # top-1 is above 0.5, the mean of three is below
+            h.score_rerank = h.score_dense = s
+        return SearchResult(question, mode, hits)
+
+    golden, frozen, out = tmp_path / "g.jsonl", tmp_path / "cal.json", tmp_path / "eval.json"
+    _golden(golden)
+    monkeypatch.setattr(cal, "search", three_hits)
+    refused = {}
+    for agg in ("max", "mean_top3"):
+        _frozen(frozen, agg)
+        cal.main(["--golden", str(golden), "--split", "test", "--evaluate", str(frozen), "--out", str(out)])
+        refused[agg] = json.loads(out.read_text(encoding="utf-8"))["abstain_success"]
+    assert refused == {"max": 0.0, "mean_top3": 1.0}
+
+
+def test_evaluate_checks_the_reranker_settings(tmp_path, monkeypatch, settings, capsys):
+    golden, frozen, out = tmp_path / "g.jsonl", tmp_path / "cal.json", tmp_path / "eval.json"
+    _golden(golden)
+    monkeypatch.setattr(cal, "search", _search)
+    args = ["--golden", str(golden), "--split", "test", "--evaluate", str(frozen), "--out", str(out)]
+    _frozen(frozen, "max")
+    cal.main(args)
+    assert "warning" in capsys.readouterr().err
+    _frozen(frozen, "max", reranker_settings=cal.reranker_settings())
+    cal.main(args)
+    assert "warning" not in capsys.readouterr().err
+    assert json.loads(out.read_text(encoding="utf-8"))["reranker_settings"] == cal.reranker_settings()
+    settings.reranker.split_long = not settings.reranker.split_long
+    with pytest.raises(SystemExit, match="split_long"):
+        cal.main(args)
 
 
 def test_readme_matches_the_result_files():
