@@ -22,6 +22,16 @@ On top of that core:
 
 Design notes and trade-offs: [`docs/DESIGN.md`](docs/DESIGN.md).
 
+## Demo
+
+![Terminal recording: an answer about Self-RAG with three page-level citations; a refusal for a question the papers do not cover; and the same salary search run as alice, who gets an on-call handbook, and as carol, who gets the salary bands](docs/img/demo.gif)
+
+1. **Cited answer.** Every reference points to a paper, section and page.
+2. **Refusal.** The papers don't cover the question, so it stops before calling the LLM.
+3. **Permissions.** Carol is in finance and can read the salary bands. Alice is in engineering, so the same search never shows them to her. The company and its data are fictional.
+
+Real output from the CLI, with colours added and waits cut. The latencies shown are on a laptop CPU and include loading the models, which every CLI call does again.
+
 ## Results at a glance
 
 <picture>
