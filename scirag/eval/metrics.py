@@ -60,6 +60,13 @@ def mean(values: Sequence[float]) -> float:
     return sum(values) / len(values) if values else float("nan")
 
 
+def bootstrap_ci(values: Sequence[float], *, n_resamples: int = 1000, alpha: float = 0.05,
+                 seed: int = 0) -> list[float]:
+    """[low, high] for the mean of ``values``, resampling questions with replacement."""
+    d = paired_bootstrap_ci([0.0] * len(values), values, n_resamples=n_resamples, alpha=alpha, seed=seed)
+    return [d["ci_low"], d["ci_high"]]
+
+
 def paired_bootstrap_ci(
     a: Sequence[float], b: Sequence[float], *, n_resamples: int = 1000, alpha: float = 0.05,
     seed: int = 0,

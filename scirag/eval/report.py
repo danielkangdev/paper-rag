@@ -144,7 +144,78 @@ def update_readme() -> None:
     if cal_path.exists():
         cal = json.loads(cal_path.read_text(encoding="utf-8"))
         text = _inject(text, "abstain", calibration_summary(cal))
+    upd = split_rerank_table()
+    if upd:
+        text = _inject(text, "split-rerank", upd)
+    abl_dev = ablate_table()
+    if abl_dev:
+        text = _inject(text, "ablate", abl_dev)
+    neg = abstain_update_table()
+    if neg:
+        text = _inject(text, "abstain-update", neg)
     README.write_text(text, encoding="utf-8")
+
+
+def _load(name: str) -> dict | None:
+    path = RESULTS_DIR / name
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+SPLIT_RUNS = (("drafted, test split", "compare_2026-12-19_split_test.json"),
+              ("original", "compare_2026-12-19_split_orig.json"))
+
+
+def split_rerank_table() -> str | None:
+    """Default against split scoring: one row per question set and metric, with paired intervals."""
+    found = [(label, name, d) for label, name in SPLIT_RUNS if (d := _load(name))]
+    if not found:
+        return None
+    lines = ["| Question set | Metric | Default | Alternative | Difference [95% CI] | Better / worse |",
+             "| --- | --- | ---: | ---: | --- | ---: |"]
+    for label, _, d in found:
+        for i, (key, title) in enumerate((("recall@5", "Recall@5"), ("recall@10", "Recall@10"),
+                                          ("mrr", "MRR"), ("ndcg@10", "nDCG@10"))):
+            m = d["metrics"][key]
+            first = f"{label} ({d['n_questions']})" if i == 0 else ""
+            lines.append(f"| {first} | {title} | {m['before']:.3f} | {m['after']:.3f} | {m['mean_diff']:+.3f} "
+                         f"[{m['ci_low']:+.3f}, {m['ci_high']:+.3f}] | {m['better']} / {m['worse']} |")
+    srcs = ", ".join(f"`eval/results/{name}`" for _, name, _ in found)
+    return "\n".join([*lines, "", f"Mode `hybrid_rerank`; paired bootstrap over questions. Sources: {srcs}."])
+
+
+def ablate_table() -> str | None:
+    """Each reranker change alone and combined, on dev, with recall split by evidence count."""
+    d = _load("ablate_rerank_2026-12-19_dev.json")
+    if d is None:
+        return None
+    one, several = d["runs"][0]["n_one"], d["runs"][0]["n_several"]
+    lines = [f"| Candidates | Title + section | Halves | nDCG@10 | Recall@10 | one passage ({one}) | several ({several}) |",
+             "| ---: | --- | --- | ---: | ---: | ---: | ---: |"]
+    for r in d["runs"]:
+        lines.append(f"| {r['candidates']} | {'yes' if r['add_context'] else 'no'} | {'yes' if r['split_long'] else 'no'} "
+                     f"| {r['ndcg@10']:.3f} | {r['recall@10']:.3f} | {r['recall@10_one']:.3f} | {r['recall@10_several']:.3f} |")
+    return "\n".join([*lines, "", "Dev split. Computed by `scripts/explore_dev.py` from cached reranker scores, not by the search "
+                      "pipeline. Only the first and last rows were also run through the pipeline, with the same result for "
+                      "every question (`ablation_2026-12-19_before_dev.json`, `ablation_2026-12-19_split_dev.json`). The "
+                      "last two columns are Recall@10 by number of passages needed. Source: "
+                      "`eval/results/ablate_rerank_2026-12-19_dev.json`."])
+
+
+def abstain_update_table() -> str | None:
+    names = (("drafted test, default", "abstain_eval_2026-12-19_before_test.json"),
+             ("drafted test, alternative", "abstain_eval_2026-12-19_test.json"),
+             ("original, alternative", "abstain_eval_2026-12-19_orig.json"))
+    found = [(label, name, d) for label, name in names if (d := _load(name))]
+    if not found:
+        return None
+    lines = ["| Questions | Signal (reranker score) | Threshold | Unanswerable refused | Answerable wrongly refused |",
+             "| --- | --- | ---: | ---: | ---: |"]
+    for label, _, d in found:
+        n, p = d["n_unanswerable"], d["n_answerable"]
+        lines.append(f"| {label} | {AGG_LABELS[d['aggregate']]} | {d['threshold_low']:.3f} | {round(d['abstain_success'] * n)} of {n} "
+                     f"({_pct(d['abstain_success'])}) | {round(d['false_refusal'] * p)} of {p} ({_pct(d['false_refusal'])}) |")
+    srcs = ", ".join(f"`eval/results/{name}`" for _, name, _ in found)
+    return "\n".join([*lines, "", f"Sources: {srcs}."])
 
 
 def regression_table() -> str | None:
@@ -186,10 +257,13 @@ def cap_comparison(capped: dict, uncapped: dict, capped_file: str) -> str:
     return "\n".join(lines)
 
 
+AGG_LABELS = {"max": "top-1", "mean_top3": "mean of top-3"}
+
+
 def calibration_summary(cal: dict) -> str:
     r = cal["rerank"]
     loo = r.get("loocv", {})
-    agg = {"max": "top-1", "mean_top3": "mean of top-3"}.get(cal.get("aggregate", "max"), cal.get("aggregate"))
+    agg = AGG_LABELS[cal.get("aggregate", "max")]
     return (
         f"Signal: {agg} reranker score (chosen over the alternative by leave-one-out). "
         f"`threshold_low` = **{r['threshold_low']:.3f}** "

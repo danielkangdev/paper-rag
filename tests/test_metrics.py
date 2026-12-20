@@ -2,8 +2,15 @@ import math
 
 import pytest
 
-from scirag.eval.dataset import Evidence, chunk_hits, evidence_hit_vector, normalize
-from scirag.eval.metrics import mrr, ndcg_at_k, paired_bootstrap_ci, percentile, recall_at_k
+from scirag.eval.dataset import Evidence, Quote, chunk_hits, evidence_hit_vector, normalize
+from scirag.eval.metrics import (
+    bootstrap_ci,
+    mrr,
+    ndcg_at_k,
+    paired_bootstrap_ci,
+    percentile,
+    recall_at_k,
+)
 
 # 3 evidence items; rank 2 covers e0, rank 4 covers e0+e1 (overlapping chunk), e2 never found
 HITS = [
@@ -65,3 +72,16 @@ def test_normalize_and_matching():
     assert chunk_hits("arxiv:1", "Self-RAG uses Reflection\ntokens to critique.", ev)
     assert not chunk_hits("arxiv:2", "reflection tokens", ev)
     assert evidence_hit_vector("arxiv:1", "reflection tokens", [ev, Evidence(paper_id="arxiv:1", quote="xyz")]) == [True, False]
+
+
+def test_any_alternative_quote_counts_as_a_hit():
+    ev = Evidence(paper_id="arxiv:1", quote="about 3 hours", alternatives=[
+        Quote(paper_id="arxiv:1", quote="three hours"), Quote(paper_id="arxiv:2", quote="3 h in total")])
+    assert evidence_hit_vector("arxiv:1", "It takes three hours.", [ev]) == [True]
+    assert evidence_hit_vector("arxiv:2", "3 h in total", [ev]) == [True]
+    assert evidence_hit_vector("arxiv:2", "It takes three hours.", [ev]) == [False]
+
+
+def test_bootstrap_ci_brackets_the_mean():
+    lo, hi = bootstrap_ci([0.0, 1.0] * 50)
+    assert 0.35 < lo < 0.5 < hi < 0.65

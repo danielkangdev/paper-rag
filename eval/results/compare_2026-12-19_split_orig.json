@@ -1,0 +1,86 @@
+{
+  "golden": "eval/golden.jsonl",
+  "split": null,
+  "n_questions": 44,
+  "mode_before": "hybrid_rerank",
+  "mode_after": "hybrid_rerank",
+  "metrics": {
+    "recall@5": {
+      "before": 0.49621212121212116,
+      "after": 0.4924242424242424,
+      "mean_diff": -0.003787878787878787,
+      "ci_low": -0.08333333333333333,
+      "ci_high": 0.06818181818181819,
+      "n_resamples": 10000,
+      "n_questions": 44,
+      "p_le_zero": 0.5307,
+      "better": 7,
+      "worse": 7
+    },
+    "recall@10": {
+      "before": 0.6666666666666666,
+      "after": 0.5946969696969696,
+      "mean_diff": -0.07196969696969696,
+      "ci_low": -0.14393939393939392,
+      "ci_high": -0.007575757575757574,
+      "n_resamples": 10000,
+      "n_questions": 44,
+      "p_le_zero": 0.9848,
+      "better": 2,
+      "worse": 9
+    },
+    "mrr": {
+      "before": 0.6089015151515151,
+      "after": 0.5796356421356421,
+      "mean_diff": -0.02926587301587302,
+      "ci_low": -0.09469696969696971,
+      "ci_high": 0.03449675324675325,
+      "n_resamples": 10000,
+      "n_questions": 44,
+      "p_le_zero": 0.8226,
+      "better": 6,
+      "worse": 10
+    },
+    "ndcg@10": {
+      "before": 0.5225168602558594,
+      "after": 0.47685322830131954,
+      "mean_diff": -0.04566363195453979,
+      "ci_low": -0.08962983694625451,
+      "ci_high": 0.0005921831387613086,
+      "n_resamples": 10000,
+      "n_questions": 44,
+      "p_le_zero": 0.9737,
+      "better": 11,
+      "worse": 23
+    }
+  },
+  "before_file": "ablation_2026-12-19_base_orig.json",
+  "after_file": "ablation_2026-12-19_split_orig.json",
+  "before_config": {
+    "embedding": "BAAI/bge-small-en-v1.5",
+    "reranker": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    "chunk_tokens": 500,
+    "chunk_overlap": 50,
+    "top_k_dense": 30,
+    "top_k_sparse": 30,
+    "rrf_k": 60,
+    "rerank_candidates": 30,
+    "max_per_paper": 0,
+    "k": 10
+  },
+  "after_config": {
+    "embedding": "BAAI/bge-small-en-v1.5",
+    "reranker": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    "chunk_tokens": 500,
+    "chunk_overlap": 50,
+    "top_k_dense": 30,
+    "top_k_sparse": 30,
+    "rrf_k": 60,
+    "rerank_candidates": 20,
+    "rerank_max_length": 512,
+    "rerank_add_context": true,
+    "rerank_split_long": true,
+    "max_per_paper": 0,
+    "k": 10
+  }
+}

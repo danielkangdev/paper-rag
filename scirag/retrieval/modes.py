@@ -22,6 +22,7 @@ from ..chunk.models import Hit
 from ..config import get_settings
 from . import dense, sparse
 from .hybrid import diversify_by_paper, hybrid_candidates, hydrate
+from .reranker import score_hits
 
 log = logging.getLogger("scirag.modes")
 
@@ -49,8 +50,9 @@ class SearchResult:
 def _rerank(query: str, hits: list[Hit]) -> tuple[list[Hit], list[str]]:
     if not hits:
         return hits, []
+    r = get_settings().reranker
     try:
-        scores = runtime.reranker().score(query, [h.text for h in hits])
+        scores = score_hits(runtime.reranker(), query, hits, add_context=r.add_context, split_long=r.split_long)
     except Exception as exc:
         log.warning("reranker unavailable, keeping RRF order: %s", exc)
         return hits, ["rerank_unavailable"]

@@ -1,6 +1,10 @@
 """Calibrate abstention thresholds on the golden set.
 
-    python scripts/calibrate_abstain.py [--write-config]
+    python scripts/calibrate_abstain.py [--golden FILE --split dev] [--out FILE] [--write-config]
+    python scripts/calibrate_abstain.py --golden FILE --split test --evaluate CALIBRATION.json --out FILE
+
+The second form picks nothing: it reports refusal rates for thresholds chosen earlier. It stops if
+the reranker settings differ from the ones the thresholds were calibrated with.
 
 For every golden question, run hybrid_rerank retrieval and record the top-1
 reranker score and the top-1 dense cosine. For each signal, choose
@@ -22,7 +26,7 @@ import re
 import sys
 from pathlib import Path
 
-from scirag.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT
+from scirag.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, get_settings
 from scirag.eval.dataset import GOLDEN_PATH, load_golden
 from scirag.eval.metrics import percentile
 from scirag.rag.abstention import aggregate_scores
@@ -30,6 +34,21 @@ from scirag.retrieval.modes import search
 
 OUT = PROJECT_ROOT / "eval" / "results" / "abstain_calibration.json"
 AGGS = ("max", "mean_top3")
+
+
+def reranker_settings() -> dict:
+    """The settings that change reranker scores, and so the meaning of a threshold."""
+    return get_settings().reranker.model_dump(
+        include={"provider", "model_name", "max_length", "candidates", "add_context", "split_long"})
+
+
+def check_settings(calibration: dict, name: str) -> None:
+    then, now = calibration.get("reranker_settings"), reranker_settings()
+    if then is None:
+        print(f"warning: {name} does not record its reranker settings, so they can't be checked", file=sys.stderr)
+    elif then != now:
+        diff = {k: (then.get(k), now.get(k)) for k in {*then, *now} if then.get(k) != now.get(k)}
+        raise SystemExit(f"{name} was calibrated with other reranker settings (then, now): {diff}")
 
 
 def rates(pos: list[float], neg: list[float], t: float) -> tuple[float, float]:
@@ -95,14 +114,22 @@ def _j(c: dict) -> float:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--golden", default=str(GOLDEN_PATH))
+    ap.add_argument("--split", choices=("dev", "test"), default=None)
+    ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--evaluate", default=None, help="calibration JSON whose thresholds to test")
     ap.add_argument("--max-false-refusal", type=float, default=0.05)
     ap.add_argument("--write-config", action="store_true")
     args = ap.parse_args(argv)
 
+    used = None
+    if args.evaluate:  # before the slow part
+        used = json.loads(Path(args.evaluate).read_text(encoding="utf-8"))
+        check_settings(used, Path(args.evaluate).name)
+
     keys = [f"{sig}_{agg}" for sig in ("rerank", "dense") for agg in AGGS]
     signals: dict[str, dict[str, list[float]]] = {k: {"pos": [], "neg": []} for k in keys}
     per_q = []
-    for it in load_golden(args.golden):
+    for it in load_golden(args.golden, args.split):
         res = search(it.question, mode="hybrid_rerank", top_k=10)
         row = {"qid": it.qid, "answerable": it.answerable, "degraded": res.degraded}
         side = "pos" if it.answerable else "neg"
@@ -116,13 +143,25 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{it.qid} {'ans' if it.answerable else 'NEG'} " +
               " ".join(f"{k}={row[k]:.3f}" for k in keys), file=sys.stderr)
 
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    source = {"golden": Path(args.golden).name, "split": args.split, "reranker_settings": reranker_settings()}
+    if used:
+        sig, t = signals[f"rerank_{used['aggregate']}"], used["rerank"]["threshold_low"]
+        succ, fr = rates(sig["pos"], sig["neg"], t)
+        res = {**source, "calibration": Path(args.evaluate).name, "aggregate": used["aggregate"], "threshold_low": t,
+               "n_answerable": len(sig["pos"]), "n_unanswerable": len(sig["neg"]),
+               "abstain_success": succ, "false_refusal": fr, "per_question": per_q}
+        out.write_text(json.dumps(res, indent=2), encoding="utf-8")
+        print({k: v for k, v in res.items() if k != "per_question"})
+        return 0
+
     variants = {k: calibrate(v["pos"], v["neg"], args.max_false_refusal) for k, v in signals.items()}
     # Pick the aggregation by leave-one-out quality of the reranker signal; ties -> max.
     agg = max(AGGS, key=lambda a: (_j(variants[f"rerank_{a}"]), a == "max"))
-    cal = {"aggregate": agg, "rerank": variants[f"rerank_{agg}"], "dense": variants[f"dense_{agg}"],
+    cal = {**source, "aggregate": agg, "rerank": variants[f"rerank_{agg}"], "dense": variants[f"dense_{agg}"],
            "variants": variants, "max_false_refusal": args.max_false_refusal, "per_question": per_q}
-    Path(OUT).parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(cal, indent=2), encoding="utf-8")
+    out.write_text(json.dumps(cal, indent=2), encoding="utf-8")
     print(f"chosen aggregate: {agg}")
     for name, c in variants.items():
         print(f"{name}: low={c['threshold_low']} high={c['threshold_high']} "
@@ -131,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.write_config:
         _write_config(cal)
         print(f"updated thresholds in {DEFAULT_CONFIG_PATH}")
-    print(f"wrote {OUT}")
+    print(f"wrote {out}")
     return 0
 
 

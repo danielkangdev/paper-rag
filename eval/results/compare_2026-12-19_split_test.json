@@ -1,0 +1,89 @@
+{
+  "golden": "eval/golden_drafted.jsonl",
+  "split": "test",
+  "n_questions": 81,
+  "mode_before": "hybrid_rerank",
+  "mode_after": "hybrid_rerank",
+  "metrics": {
+    "recall@5": {
+      "before": 0.7962962962962963,
+      "after": 0.8333333333333334,
+      "mean_diff": 0.037037037037037035,
+      "ci_low": -0.024691358024691357,
+      "ci_high": 0.10493827160493827,
+      "n_resamples": 10000,
+      "n_questions": 81,
+      "p_le_zero": 0.1515,
+      "better": 6,
+      "worse": 3
+    },
+    "recall@10": {
+      "before": 0.8641975308641975,
+      "after": 0.8518518518518519,
+      "mean_diff": -0.012345679012345678,
+      "ci_low": -0.06172839506172839,
+      "ci_high": 0.037037037037037035,
+      "n_resamples": 10000,
+      "n_questions": 81,
+      "p_le_zero": 0.7244,
+      "better": 2,
+      "worse": 4
+    },
+    "mrr": {
+      "before": 0.6108367626886145,
+      "after": 0.7368312757201646,
+      "mean_diff": 0.12599451303155007,
+      "ci_low": 0.0564437585733882,
+      "ci_high": 0.20006858710562414,
+      "n_resamples": 10000,
+      "n_questions": 81,
+      "p_le_zero": 0.0003,
+      "better": 26,
+      "worse": 10
+    },
+    "ndcg@10": {
+      "before": 0.6652400070765631,
+      "after": 0.7563007799456376,
+      "mean_diff": 0.09106077286907453,
+      "ci_low": 0.03247359932354854,
+      "ci_high": 0.1537996163585995,
+      "n_resamples": 10000,
+      "n_questions": 81,
+      "p_le_zero": 0.001,
+      "better": 26,
+      "worse": 12
+    }
+  },
+  "before_file": "ablation_2026-12-19_before_test.json",
+  "after_file": "ablation_2026-12-19_split_test.json",
+  "before_config": {
+    "embedding": "BAAI/bge-small-en-v1.5",
+    "reranker": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    "chunk_tokens": 500,
+    "chunk_overlap": 50,
+    "top_k_dense": 30,
+    "top_k_sparse": 30,
+    "rrf_k": 60,
+    "rerank_candidates": 30,
+    "rerank_max_length": 512,
+    "rerank_add_context": false,
+    "rerank_split_long": false,
+    "max_per_paper": 0,
+    "k": 10
+  },
+  "after_config": {
+    "embedding": "BAAI/bge-small-en-v1.5",
+    "reranker": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    "chunk_tokens": 500,
+    "chunk_overlap": 50,
+    "top_k_dense": 30,
+    "top_k_sparse": 30,
+    "rrf_k": 60,
+    "rerank_candidates": 20,
+    "rerank_max_length": 512,
+    "rerank_add_context": true,
+    "rerank_split_long": true,
+    "max_per_paper": 0,
+    "k": 10
+  }
+}

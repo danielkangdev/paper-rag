@@ -1,6 +1,7 @@
 """Retrieval ablation over the four modes on the answerable golden questions.
 
     python -m scirag.eval.run_ablation [--golden eval/golden.jsonl] [--k 10] [--user frank]
+    python -m scirag.eval.run_ablation --golden eval/golden_drafted.jsonl --split test --tag drafted_test
 
 Writes eval/results/ablation_<date>.json and .md. Reports Recall@5, Recall@10,
 MRR, nDCG@10, p50/p95 latency per mode, and a paired bootstrap 95% CI
@@ -23,7 +24,15 @@ from .. import runtime
 from ..config import PROJECT_ROOT, get_settings
 from ..retrieval.modes import MODES, search
 from .dataset import GOLDEN_PATH, evidence_hit_vector, load_golden
-from .metrics import mean, mrr, ndcg_at_k, paired_bootstrap_ci, percentile, recall_at_k
+from .metrics import (
+    bootstrap_ci,
+    mean,
+    mrr,
+    ndcg_at_k,
+    paired_bootstrap_ci,
+    percentile,
+    recall_at_k,
+)
 from .report import write_ablation_markdown
 
 RESULTS_DIR = PROJECT_ROOT / "eval" / "results"
@@ -38,6 +47,7 @@ def evaluate_mode(mode: str, items, k: int, principals=frozenset({"public"})) ->
         n = len(it.evidence)
         per_q.append({
             "qid": it.qid,
+            "category": it.category,
             "recall@5": recall_at_k(hits, n, 5),
             "recall@10": recall_at_k(hits, n, 10),
             "mrr": mrr(hits),
@@ -51,6 +61,7 @@ def evaluate_mode(mode: str, items, k: int, principals=frozenset({"public"})) ->
         "mode": mode,
         "recall@5": mean([q["recall@5"] for q in per_q]),
         "recall@10": mean([q["recall@10"] for q in per_q]),
+        "recall@10_ci": bootstrap_ci([q["recall@10"] for q in per_q]),
         "mrr": mean([q["mrr"] for q in per_q]),
         "ndcg@10": mean([q["ndcg@10"] for q in per_q]),
         "latency_p50_ms": percentile(lat, 50),
@@ -64,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.WARNING)
     ap = argparse.ArgumentParser()
     ap.add_argument("--golden", default=str(GOLDEN_PATH))
+    ap.add_argument("--split", choices=("dev", "test"), default=None, help="only questions of this split")
     ap.add_argument("--k", type=int, default=10)
     ap.add_argument("--modes", nargs="*", default=list(MODES))
     ap.add_argument("--tag", default="")
@@ -73,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(errors="replace")
 
     s = get_settings()
-    items = [it for it in load_golden(args.golden) if it.answerable and it.evidence]
+    items = [it for it in load_golden(args.golden, args.split) if it.answerable and it.evidence]
     counts = runtime.sqlite_store().counts()
     principals = frozenset({"public"})
     if args.user:
@@ -86,6 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         "created_at": dt.datetime.now().isoformat(timespec="seconds"),
         "golden": Path(args.golden).resolve().relative_to(PROJECT_ROOT).as_posix()
         if Path(args.golden).resolve().is_relative_to(PROJECT_ROOT) else Path(args.golden).name,
+        "split": args.split,
         "n_questions": len(items),
         "n_evidence": sum(len(it.evidence) for it in items),
         "corpus": {"papers": counts["paper"], "chunks": counts["chunk"]},
@@ -96,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
             "chunk_tokens": s.chunk.target_tokens, "chunk_overlap": s.chunk.overlap_tokens,
             "top_k_dense": s.retrieve.top_k_dense, "top_k_sparse": s.retrieve.top_k_sparse,
             "rrf_k": s.retrieve.rrf_k, "rerank_candidates": s.reranker.candidates,
+            "rerank_max_length": s.reranker.max_length, "rerank_add_context": s.reranker.add_context,
+            "rerank_split_long": s.reranker.split_long,
             "max_per_paper": s.retrieve.max_per_paper, "k": args.k,
         },
         "modes": results,
