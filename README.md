@@ -13,9 +13,9 @@
 | --- | --- | --- |
 | Evidence found in the top ten | **66.7%** | 48.9% with dense search alone |
 | Unauthorized results shown | **0** of 8,160 | 3,052 of 8,160 with the permission filter off |
-| Questions without an answer that were refused | **15 of 15**, no LLM call | 13 of 15 using vector similarity |
+| Refusal limit: questions refused that the papers do not cover | **15 of 15**, with 45 of 45 covered ones let through | 13 of 15 and 45 of 45 using vector similarity |
 
-44 questions over 31 papers for the first row, 6 users and 34 queries in 4 search modes for the second, 60 questions for the third. These are small tests on a laptop CPU, and reranking costs about 2.5 s per query. Every figure comes from a file in [`eval/results/`](eval/results).
+44 questions over 31 papers for the first row, 6 users and 34 queries in 4 search modes for the second, 60 questions for the third, which are the ones the limit was calibrated on (leaving each out in turn gives the same counts). These are small tests on a laptop CPU, and reranking costs about 2.5 s per query. Every figure comes from a file in [`eval/results/`](eval/results).
 
 Play with the refusal threshold on those 60 questions: [danielkangdev.github.io](https://danielkangdev.github.io/#papers).
 
