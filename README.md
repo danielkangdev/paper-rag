@@ -1,45 +1,36 @@
-# scirag
+# Paper RAG
+
+**Question answering over research papers and internal documents that cites the page, and refuses when the documents do not have the answer.**
 
 [![CI](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
-![FastAPI](https://img.shields.io/badge/FastAPI-REST-009688?logo=fastapi&logoColor=white)
-![MCP: 9 tools](https://img.shields.io/badge/MCP-9%20tools-000000?logo=modelcontextprotocol&logoColor=white)
-![Qdrant](https://img.shields.io/badge/Qdrant-vector%20search-DC244C?logo=qdrant&logoColor=white)
-![SQLite FTS5](https://img.shields.io/badge/SQLite-FTS5-003B57?logo=sqlite&logoColor=white)
-![Prometheus](https://img.shields.io/badge/metrics-Prometheus-E6522C?logo=prometheus&logoColor=white)
-[![Docker Compose](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64?logo=ruff&logoColor=black)
-
-Knowledge retrieval for people and AI agents, over research papers and internal documents (PDF, Markdown, text, meeting notes, chat logs). It uses hybrid retrieval (dense + BM25 + cross-encoder rerank), cites every claim as `[Title, §Section, p.N]`, refuses when the evidence is weak, and keeps working when any one of its dependencies fails. Runs on CPU.
-
-On top of that core:
-
-- **Knowledge lifecycle.** Content-hash change detection, versioned documents, incremental re-indexing that re-embeds only changed chunks, and a reconcile/repair tool that keeps SQLite and Qdrant consistent after partial failures.
-- **Access control.** Users, groups and document-level ACLs, enforced while candidates are generated (Qdrant filter + FTS5 join) and re-checked in SQLite, so unauthorized text never reaches the reranker, the LLM or the response.
-- **Feedback and observability.** Ratings linked to each query, negative feedback exported as eval candidates, usage stats per interface, and Prometheus metrics.
-- **One service layer** behind a CLI, a REST API and 9 MCP tools.
-
-Design notes and trade-offs: [`docs/DESIGN.md`](docs/DESIGN.md).
-
-## Demo
 
 ![Terminal recording: an answer about Self-RAG with three page-level citations; a refusal for a question the papers do not cover; and the same salary search run as alice, who gets an on-call handbook, and as carol, who gets the salary bands](docs/img/demo.gif)
 
-1. **Cited answer.** Every reference points to a paper, section and page.
-2. **Refusal.** The papers don't cover the question, so it stops before calling the LLM.
-3. **Permissions.** Carol is in finance and can read the salary bands. Alice is in engineering, so the same search never shows them to her. The company and its data are fictional.
+*A cited answer, a refusal before the LLM is called, and one search run by two people with different permissions. Real output with waits cut; the company and its data are fictional.*
 
-Real output from the CLI, with colours added and waits cut. The latencies shown are on a laptop CPU and include loading the models, which every CLI call does again.
+| | Result | Compared with |
+| --- | --- | --- |
+| Evidence found in the top ten | **66.7%** | 48.9% with dense search alone |
+| Unauthorized results shown | **0** of 8,160 | 3,052 of 8,160 with the permission filter off |
+| Refusal limit: questions refused that the papers do not cover | **15 of 15**, with 45 of 45 covered ones let through | 13 of 15 and 45 of 45 using vector similarity |
 
-## Results at a glance
+44 questions over 31 papers for the first row, 6 users and 34 queries in 4 search modes for the second, 60 questions for the third, which are the ones the limit was calibrated on (leaving each out in turn gives the same counts). These are small tests on a laptop CPU, and reranking costs about 2.5 s per query. Every figure comes from a file in [`eval/results/`](eval/results).
+
+## How it works
+
+- **Search.** Dense vectors and BM25 are merged, then a cross-encoder reranks the top 30.
+- **Citations.** Every claim points to `[Title, §Section, p.N]`. Citations to passages that were not retrieved are dropped.
+- **Permissions.** Access rules apply while candidates are being found and are checked again in SQLite, so text a user may not read never reaches the reranker, the LLM or the answer.
+- **Updates.** Changed documents are found by content hash and only changed chunks are embedded again. A repair tool brings SQLite and Qdrant back in step after a partial failure.
+- **Interfaces.** The CLI, the REST API and the 9 MCP tools share one service layer.
+
+Design notes and trade-offs: [`docs/DESIGN.md`](docs/DESIGN.md). The Python package is called `scirag`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/retrieval-dark.svg">
   <img alt="Recall@10 rises from 0.489 (dense) to 0.667 (hybrid + rerank); median latency rises from 20 ms to 2,542 ms" src="docs/img/retrieval-light.svg">
 </picture>
-
-Hybrid retrieval with reranking finds the most evidence, and the cross-encoder costs about 2.5 s per query on CPU. 44 questions over 31 papers; full table in [Retrieval ablation](#retrieval-ablation).
 
 ## Architecture
 
