@@ -15,7 +15,7 @@
 | Unauthorized results shown | **0** of 8,160 | 3,052 of 8,160 with the permission filter off |
 | Refusal limit: questions refused that the papers do not cover | **15 of 15**, with 45 of 45 covered ones let through | 13 of 15 and 45 of 45 using vector similarity |
 
-44 questions over 31 papers for the first row, 6 users and 34 queries in 4 search modes for the second, 60 questions for the third, which are the ones the limit was calibrated on (leaving each out in turn gives the same counts). These are small tests on a laptop CPU, and reranking costs about 2.5 s per query. Every figure comes from a file in [`eval/results/`](eval/results).
+44 questions over 31 papers for the first row, 6 users and 34 queries in 4 search modes for the second, 60 questions for the third, which are the ones the limit was calibrated on (leaving each out in turn gives the same counts, except that vector similarity lets 44 of 45 through). These are small tests on a laptop CPU, and reranking costs about 2.5 s per query. Every figure comes from a file in [`eval/results/`](eval/results).
 
 ## How it works
 
@@ -100,7 +100,7 @@ Source: `eval/results/ablation_2026-11-16_cap2.json` vs `eval/results/ablation_2
 
 ### Tested alternative: scoring the whole chunk
 
-MiniLM reads at most 512 tokens, query included, and about a third of the chunks are longer than that, so their ends are never scored. A variant scores chunks over 180 words as two overlapping halves and keeps the better score ([MaxP, Dai & Callan 2019](https://arxiv.org/abs/1905.09217)), puts the paper title and section in front of each half, and scores the top 20 fused candidates instead of 30. The model is the same.
+MiniLM reads at most 512 tokens, query included, and some chunks are longer than that, so their ends are never scored. A variant scores chunks over 180 words as two overlapping halves and keeps the better score ([MaxP, Dai & Callan 2019](https://arxiv.org/abs/1905.09217)), puts the paper title and section in front of each half, and scores the top 20 fused candidates instead of 30. The model is the same.
 
 Its settings were chosen on 54 dev questions and [written down](eval/results/frozen_2026-12-19.md) before this test run:
 
@@ -256,7 +256,7 @@ Filtering latency on the 44 arXiv golden questions (ms, p50 / p95, 3 interleaved
 Source: `eval/results/acl_eval_2026-12-08.json`.
 <!-- acl:end -->
 
-Where the filtering cost comes from: the embedded Qdrant mode (the default, no server) applies payload filters in Python point by point, which accounts for the dense overhead above. The SQLite re-check costs well under a millisecond. On a Qdrant server with a keyword payload index on `acl` (`scripts/bench_server_filter.py`, same 853 points):
+Where the filtering cost comes from: the embedded Qdrant mode (the default, no server) applies payload filters in Python point by point, which accounts for the dense overhead above. On a Qdrant server with a keyword payload index on `acl` (`scripts/bench_server_filter.py`, same 853 points):
 
 <!-- server-filter:start -->
 Dense search p50 / p95, 44 queries x 3, HTTP included: unfiltered: 15.4 / 29.5 ms | public: 15.5 / 26.8 ms | frank (5 groups): 15.5 / 26.1 ms. Filtered results identical to the embedded mode: True. Source: `eval/results/server_filter_2026-12-08.json`.
@@ -285,7 +285,7 @@ These are results on this test corpus and these queries. They show the filter wo
 Sources: `eval/results/ablation_2026-11-16.json`, `eval/results/ablation_2026-12-08_post_upgrade.json`, `eval/results/ablation_2026-12-08_acl_full_access_user.json`.
 <!-- regression:end -->
 
-Read the quality columns, not the latency column. These runs happened on different days, and the "after upgrade, anonymous" run overlapped with another CPU-heavy job, so their latencies can't be compared. The interleaved measurement in the access-control section above is the controlled comparison. In the third run some top-10 lists differ because the extra documents compete for slots and change BM25's corpus statistics (IDF); the metrics move by at most 0.005.
+Read the quality columns, not the latency column. These runs happened on different days, and the "after upgrade, anonymous" run overlapped with another CPU-heavy job, so their latencies can't be compared. The interleaved measurement in the access-control section above is the controlled comparison. In the third run some top-10 lists differ because the extra documents compete for slots and change BM25's corpus statistics (IDF); the metrics move by at most 0.006.
 
 ## Quick start
 
@@ -295,7 +295,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -e ".[models,dev]"
 cp .env.example .env                               # add OPENAI_API_KEY (optional: retrieval works without it)
 
-scirag ingest --file data/corpus.txt               # 31 papers, ~3 min on CPU after model download
+scirag ingest --file data/corpus.txt               # 31 papers; downloads the models on first run
 scirag search "what are reflection tokens" --mode hybrid_rerank
 scirag ask "How does Self-RAG decide when to retrieve?"
 scirag serve                                       # http://127.0.0.1:8000/docs
@@ -318,7 +318,7 @@ scirag stats                                       # usage per interface, feedba
 
 REST: `X-API-Key: <key>` on `/search`, `/ask`, `/feedback`, `/documents`, `/documents/{id}`, `/documents/{id}/sections`, `/documents/import`, `/documents/{id}/update`, `/documents/{id}/acl`, `DELETE /documents/{id}`, `/admin/consistency`, `/admin/reconcile`, `/admin/stats`, plus `/metrics` (Prometheus) and `/health`.
 
-With Docker. Qdrant runs as a separate service, and the API reads `.env` for the LLM key. The image is ~2.5 GB because of CPU-only torch. Model weights are not baked in: they download on first start into a named volume.
+With Docker. Qdrant runs as a separate service, and the API reads `.env` for the LLM key. The image is large because it includes CPU-only torch. Model weights are not baked in: they download on first start into a named volume.
 
 ```bash
 make demo        # docker compose up, ingest 5 papers via the API, ask one question
@@ -347,7 +347,7 @@ Lifecycle, consistency and access control are covered in [`docs/DESIGN.md`](docs
 
 **RRF instead of score blending.** Cosine similarity and bm25 live on incomparable scales, and any weighted sum needs tuning per corpus. Reciprocal Rank Fusion (k=60) uses only ranks, has one robust parameter, and lets either side drop out cleanly when it fails. A tuned weighted sum of normalized scores was tested in December 2026 and gave no gain worth keeping on the dev questions.
 
-**Cross-encoder rerank.** The bi-encoder and BM25 are fast but shallow. A cross-encoder reads the query and passage together and re-scores the top 30 fused candidates. The default is `cross-encoder/ms-marco-MiniLM-L-6-v2`: `BAAI/bge-reranker-base` took 21.5 s per query on this CPU against 1.4 s for MiniLM, measured on 30 real candidates. It can still be selected in `config/default.yaml`. Its sigmoid score is also the best signal we have for "is any of this actually relevant?", which drives abstention. (`bge-reranker-base` gave a 0.98 score to a flattened numeric table for "latest NVIDIA stock price"; MiniLM did not.)
+**Cross-encoder rerank.** The bi-encoder and BM25 are fast but shallow. A cross-encoder reads the query and passage together and re-scores the top 30 fused candidates. The default is `cross-encoder/ms-marco-MiniLM-L-6-v2`: `BAAI/bge-reranker-base` was clearly slower on this laptop's CPU, so MiniLM was chosen. The larger model can still be selected in `config/default.yaml`. MiniLM's sigmoid score is also the best signal we have for "is any of this actually relevant?", which drives abstention. (`bge-reranker-base` gave a high score to a flattened numeric table for "latest NVIDIA stock price"; MiniLM did not.)
 
 **Abstention before generation.** If the top reranker score is below a threshold calibrated on the golden set (`scripts/calibrate_abstain.py`), the system refuses without calling the LLM. The refusal is then deterministic, and the call is never paid for. It does not depend on the LLM choosing to decline. With `gpt-4o-mini` and this prompt the model also declined by itself, so the measured gain here is cost and latency, not accuracy (see the table above). A middle "weak evidence" band still answers but returns `confidence: "low"`. An earlier version told the model in the prompt that the evidence was weak, and that made it refuse answerable questions (see the first-run note above). Leave-one-out numbers are reported next to the in-sample ones, because the thresholds are tuned on the same questions.
 
