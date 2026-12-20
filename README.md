@@ -17,8 +17,6 @@
 
 44 questions over 31 papers for the first row, 6 users and 34 queries in 4 search modes for the second, 60 questions for the third, which are the ones the limit was calibrated on (leaving each out in turn gives the same counts). These are small tests on a laptop CPU, and reranking costs about 2.5 s per query. Every figure comes from a file in [`eval/results/`](eval/results).
 
-Play with the refusal threshold on those 60 questions: [danielkangdev.github.io](https://danielkangdev.github.io/#papers).
-
 ## How it works
 
 - **Search.** Dense vectors and BM25 are merged, then a cross-encoder reranks the top 30.
