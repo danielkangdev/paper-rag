@@ -1,4 +1,4 @@
-"""Calibrate on one split, evaluate frozen thresholds on another, and render both README tables."""
+"""Calibrate on one split, evaluate frozen thresholds on another, and render both tables."""
 
 import importlib.util
 import json
@@ -90,7 +90,35 @@ def test_evaluate_checks_the_reranker_settings(tmp_path, monkeypatch, settings, 
         cal.main(args)
 
 
-def test_readme_matches_the_result_files():
-    text = report.README.read_text(encoding="utf-8")
+def test_experiments_doc_matches_the_result_files():
+    text = report.EXPERIMENTS.read_text(encoding="utf-8")
     for table in (report.split_rerank_table(), report.ablate_table(), report.abstain_update_table()):
         assert table and table in text
+
+
+def test_committed_figures_match_the_result_files():
+    from scirag.eval import figures
+
+    for name, draw in figures.FIGURES.items():
+        for theme in figures.THEMES:
+            assert (figures.OUT / f"{name}-{theme}.svg").read_text(encoding="utf-8") == draw(theme)
+
+
+def test_docs_links_point_to_real_files_and_headings():
+    import re
+
+    from scirag.config import PROJECT_ROOT
+
+    def anchors(path):
+        heads = re.findall(r"^#+ (.+)$", path.read_text(encoding="utf-8"), re.M)
+        return {re.sub(r"[^\w\- ]", "", h.lower()).strip().replace(" ", "-") for h in heads}
+
+    for md in [PROJECT_ROOT / "README.md", *(PROJECT_ROOT / "docs").glob("*.md")]:
+        links = re.findall(r"\]\(([^)\s]+)\)|(?:href|src|srcset)=\"([^\"]+)\"", md.read_text(encoding="utf-8"))
+        for link in (a or b for a, b in links):
+            if link.startswith("http"):
+                continue
+            target, _, frag = link.partition("#")
+            path = (md.parent / target).resolve() if target else md
+            assert path.exists(), f"{md.name}: {link}"
+            assert not frag or frag in anchors(path), f"{md.name}: {link}"

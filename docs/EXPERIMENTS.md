@@ -1,0 +1,242 @@
+# Experiments
+
+How Paper RAG was measured, every result table, and what did not work. The tables between HTML comments are written by `python -m scirag.eval.report --docs` from the files in [`eval/results/`](../eval/results), and the README charts by `python -m scirag.eval.figures`. No number in them is typed by hand.
+
+[Retrieval](#retrieval-ablation) · [Answers and refusals](#answer-quality-baseline-vs-full-system) · [Updates and faults](#knowledge-lifecycle) · [Access control](#access-control) · [Method and caveats](#how-the-evaluation-works)
+
+## Retrieval ablation
+
+Labels are (paper, verbatim quote) pairs, so they don't depend on chunking. A retrieved chunk counts as a hit when it belongs to the right paper and contains the quote. See [How the evaluation works](#how-the-evaluation-works).
+
+<!-- ablation:start -->
+| Mode | Recall@5 | Recall@10 | MRR | nDCG@10 | p50 latency | p95 latency |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `dense` | 0.345 | 0.489 | 0.315 | 0.317 | 20 ms | 21 ms |
+| `sparse` | 0.371 | 0.470 | 0.475 | 0.369 | 5 ms | 7 ms |
+| `hybrid` | 0.432 | 0.576 | 0.422 | 0.407 | 24 ms | 27 ms |
+| `hybrid_rerank` | 0.496 | 0.667 | 0.609 | 0.523 | 2542 ms | 2899 ms |
+
+Recall@10, `hybrid_rerank` − `dense`: **+0.178** (paired bootstrap 95% CI [+0.102, +0.258], 1000 resamples over 44 questions).
+
+44 answerable questions / 121 evidence quotes; corpus 31 papers / 797 chunks; embedding `BAAI/bge-small-en-v1.5`, reranker `cross-encoder/ms-marco-MiniLM-L-6-v2`, CPU. Source: `eval/results/ablation_2026-11-16.json`.
+<!-- ablation:end -->
+
+**A negative result worth keeping.** The plan capped hybrid results at 2 chunks per paper, for diversity. Measured, the cap hurt: most questions need 2–3 passages from the *same* paper, and the cap pushed them below rank 10. Retrieval now runs uncapped (`retrieve.max_per_paper: 0`), and diversity is enforced only when choosing the ≤5 passages for the LLM (max 3 per paper).
+
+<!-- cap:start -->
+| Mode | Recall@10, cap 2 per paper | Recall@10, no cap | nDCG@10, cap 2 | nDCG@10, no cap |
+| --- | ---: | ---: | ---: | ---: |
+| `hybrid` | 0.292 | 0.576 | 0.245 | 0.407 |
+| `hybrid_rerank` | 0.402 | 0.667 | 0.375 | 0.523 |
+
+Source: `eval/results/ablation_2026-11-16_cap2.json` vs `eval/results/ablation_2026-11-16.json`.
+<!-- cap:end -->
+
+### Tested alternative: scoring the whole chunk
+
+MiniLM reads at most 512 tokens, query included, and some chunks are longer than that, so their ends are never scored. A variant scores chunks over 180 words as two overlapping halves and keeps the better score ([MaxP, Dai & Callan 2019](https://arxiv.org/abs/1905.09217)), puts the paper title and section in front of each half, and scores the top 20 fused candidates instead of 30. The model is the same.
+
+Its settings were chosen on 54 dev questions and [written down](../eval/results/frozen_2026-12-19.md) before this test run:
+
+<!-- split-rerank:start -->
+| Question set | Metric | Default | Alternative | Difference [95% CI] | Better / worse |
+| --- | --- | ---: | ---: | --- | ---: |
+| drafted, test split (81) | Recall@5 | 0.796 | 0.833 | +0.037 [-0.025, +0.105] | 6 / 3 |
+|  | Recall@10 | 0.864 | 0.852 | -0.012 [-0.062, +0.037] | 2 / 4 |
+|  | MRR | 0.611 | 0.737 | +0.126 [+0.056, +0.200] | 26 / 10 |
+|  | nDCG@10 | 0.665 | 0.756 | +0.091 [+0.032, +0.154] | 26 / 12 |
+| original (44) | Recall@5 | 0.496 | 0.492 | -0.004 [-0.083, +0.068] | 7 / 7 |
+|  | Recall@10 | 0.667 | 0.595 | -0.072 [-0.144, -0.008] | 2 / 9 |
+|  | MRR | 0.609 | 0.580 | -0.029 [-0.095, +0.034] | 6 / 10 |
+|  | nDCG@10 | 0.523 | 0.477 | -0.046 [-0.090, +0.001] | 11 / 23 |
+
+Mode `hybrid_rerank`; paired bootstrap over questions. Sources: `eval/results/compare_2026-12-19_split_test.json`, `eval/results/compare_2026-12-19_split_orig.json`.
+<!-- split-rerank:end -->
+
+**The result is mixed, so it is an option and not the default.** On the new test questions the right passage ranks higher: the intervals for MRR and nDCG@10 exclude zero, while Recall@10 did not improve. On the original questions it loses Recall@10, and that interval excludes zero too.
+
+One hypothesis: 73 of the 81 new test questions need one passage, while 42 of the 44 original ones have two or three labelled quotes, so the variant may be better at finding one answer and worse at collecting several passages. The test runs can't confirm this, because the sets also differ in other ways.
+
+Each change was then tried alone on the dev questions, after the test runs:
+
+<!-- ablate:start -->
+| Candidates | Title + section | Halves | nDCG@10 | Recall@10 | one passage (49) | several (5) |
+| ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 30 | no | no | 0.655 | 0.889 | 0.898 | 0.800 |
+| 20 | no | no | 0.670 | 0.907 | 0.918 | 0.800 |
+| 30 | yes | no | 0.712 | 0.926 | 0.939 | 0.800 |
+| 20 | yes | no | 0.722 | 0.926 | 0.939 | 0.800 |
+| 30 | no | yes | 0.728 | 0.944 | 0.959 | 0.800 |
+| 20 | no | yes | 0.733 | 0.944 | 0.959 | 0.800 |
+| 30 | yes | yes | 0.781 | 0.926 | 0.939 | 0.800 |
+| 20 | yes | yes | 0.789 | 0.944 | 0.959 | 0.800 |
+
+Dev split. Computed by `scripts/explore_dev.py` from cached reranker scores, not by the search pipeline. Only the first and last rows were also run through the pipeline, with the same result for every question (`ablation_2026-12-19_before_dev.json`, `ablation_2026-12-19_split_dev.json`). The last two columns are Recall@10 by number of passages needed. Source: `eval/results/ablate_rerank_2026-12-19_dev.json`.
+<!-- ablate:end -->
+
+Title and section, and the halves, each raise nDCG@10 on dev, and together they raise it most; going from 30 to 20 candidates matters little. The dev set can't test the hypothesis: only 5 of its questions need several passages, and their recall is the same in every row.
+
+- **The new questions are machine-drafted and model-reviewed, not human-reviewed.** Their labels were corrected after one earlier test run of the default setup; the table scores both setups on the corrected labels. The corrections were made from the papers, without looking at retrieval results, and are [logged](../eval/drafted_review_log.jsonl). The original 44 questions were used to develop the system, so they are not a clean held-out set. [More on both sets](EVAL_SET.md).
+- **Cost.** Up to 40 scored inputs per query against 30, though each split input is shorter. Latency is not measured yet: the result files contain timings, but the laptop was busy with other jobs.
+- **Dev numbers are optimistic**, because dev chose the settings. They are in [`explore_dev_2026-12-19.md`](../eval/results/explore_dev_2026-12-19.md), with everything that was tried.
+- **To use it**, set `candidates: 20`, `add_context: true` and `split_long: true` under `reranker` in `config/default.yaml`. Its scores are different, so also set `aggregate: mean_top3` and the four thresholds given in that file's comment, under `abstain` (under `reranker` they would be silently ignored).
+
+What did not help on dev: the newer `ettin-reranker-17m` and `-32m` models scored below MiniLM on the same input, and a weighted sum of normalized scores in place of RRF, other BM25 field weights, and mixing the first-stage score into the final order gave no gain worth keeping.
+
+## Answer quality: baseline vs full system
+
+<!-- answer-eval:start -->
+| Metric | A: baseline (no abstention, no citation check) | B: full system |
+| --- | ---: | ---: |
+| Citation existence rate (cited ids exist in the evidence given) | 100.0% | 100.0% |
+| Citation precision (cited chunk contains a gold quote) | 38.6% | 38.4% |
+| Abstention success (unanswerable questions refused) | 100.0% | 100.0% |
+| False refusal (answerable questions refused) | 0.0% | 0.0% |
+| Ungrounded answer rate (LLM judge: ≥1 unsupported sentence) | 8.3% | 11.7% |
+| LLM calls made for the 15 unanswerable questions | 15 | 0 |
+
+Sentences the judge left unlabelled (excluded, never counted as unsupported): A 0, B 0. 45 answerable + 15 unanswerable questions; generator `gpt-4o-mini`, judge `gpt-4o`. Source: `eval/results/answer_eval_2026-11-16.json`.
+<!-- answer-eval:end -->
+
+**How to read this.** On this question set the full system does **not** measurably beat the baseline on groundedness. Configurations A and B use the same retrieval and prompt for answerable questions, so the gap between their ungrounded rates is run-to-run noise. The strict prompt already makes `gpt-4o-mini` decline questions the evidence doesn't cover, and it never cited a passage it wasn't given, so the citation check had nothing to remove. What abstention *does* buy is skipping the LLM call on unanswerable questions, at no measured cost in false refusals. Citation precision is a strict measure: a cited chunk only counts if it contains one of the 1–3 labelled quotes.
+
+<!-- answer-v1:start -->
+First run (`eval/results/answer_eval_2026-11-16_v1_weakhint.json`): with a prompt hint on weak evidence, B wrongly refused 15.6% of answerable questions; the `gpt-4o-mini` judge rated almost every sentence supported. Both were fixed before the run above (hint removed; judge switched, refusal sentences post-checked); see `eval/judge_prompt.md`.
+<!-- answer-v1:end -->
+
+Abstention calibration:
+<!-- abstain:start -->
+Signal: top-1 reranker score (chosen over the alternative by leave-one-out). `threshold_low` = **0.045** (in-sample: refuses 100.0% of unanswerable, wrongly refuses 0.0% of answerable; leave-one-out: 100.0% / 0.0%). Source: `eval/results/abstain_calibration.json`.
+<!-- abstain:end -->
+
+With vector similarity in place of the reranker score, the limit refuses 13 of the 15 unanswerable questions and lets all 45 answerable ones through (44 of 45 when each question is left out in turn).
+
+**That perfect score does not carry over to harder questions.** Most of the 15 original unanswerable questions are far off topic (weather, stock prices). The new set asks about real methods the papers don't explain and includes false premises, and there about half get past the threshold. Recalibrating on the dev split for the alternative reranker setup did not fix it:
+
+<!-- abstain-update:start -->
+| Questions | Signal (reranker score) | Threshold | Unanswerable refused | Answerable wrongly refused |
+| --- | --- | ---: | ---: | ---: |
+| drafted test, default | top-1 | 0.045 | 10 of 19 (52.6%) | 6 of 81 (7.4%) |
+| drafted test, alternative | mean of top-3 | 0.013 | 9 of 19 (47.4%) | 4 of 81 (4.9%) |
+| original, alternative | mean of top-3 | 0.013 | 15 of 15 (100.0%) | 0 of 45 (0.0%) |
+
+Sources: `eval/results/abstain_eval_2026-12-19_before_test.json`, `eval/results/abstain_eval_2026-12-19_test.json`, `eval/results/abstain_eval_2026-12-19_orig.json`.
+<!-- abstain-update:end -->
+
+This counts only refusals made before the LLM is called. The LLM can still decline by itself.
+
+## Knowledge lifecycle
+
+Every write follows the same protocol: hash the source, stage the new version in SQLite (invisible to readers), embed only chunks whose text changed, upsert vectors tagged with the version, then flip the readable version in a single SQLite transaction. A failure at any step leaves the previous version fully readable, and `scirag reconcile --repair` finishes the job. Details and the failure table are in [`docs/DESIGN.md`](DESIGN.md#2-versioned-writes-across-two-stores).
+
+Measured by `python -m scirag.eval.run_lifecycle_eval` on a private copy of the 17-document enterprise corpus (`data/enterprise`). Each fault trial checks that readers see a consistent version *while the fault is active*, then that `reconcile` restores a consistent index with the expected end state:
+
+<!-- lifecycle:start -->
+17 enterprise documents, embedding model `BAAI/bge-small-en-v1.5`, embedded Qdrant.
+
+| Run | Wall time (s) | Indexed | Skipped | Chunks embedded | Vectors reused |
+|---|---:|---:|---:|---:|---:|
+| Cold import | 2.66 | 17 | 0 | 56 | 0 |
+| Re-import, nothing changed | 0.28 | 0 | 17 | 0 | 0 |
+| Re-import after editing 5 documents | 0.63 | 5 | 12 | 5 | 13 |
+| Forced full rebuild | 1.75 | 17 | 0 | 56 | 0 |
+
+Fault injection: 102 trials (6 fault points x 17 documents).
+
+| Fault point | Trials | Readers consistent during fault | Recovered by reconcile | Repair p50 (ms) |
+|---|---:|---:|---:|---:|
+| embed | 17 | 17 | 17 | 114.6 |
+| upsert | 17 | 17 | 17 | 128.6 |
+| crash_before_flip | 17 | 17 | 17 | 71.3 |
+| cleanup | 17 | 17 | 17 | 33.7 |
+| delete | 17 | 17 | 17 | 90.1 |
+| acl_payload | 17 | 17 | 17 | 57.7 |
+| **all** | 102 | 102 | 102 | |
+
+Source: `eval/results/lifecycle_eval_2026-12-08.json`.
+<!-- lifecycle:end -->
+
+The corpus is small, so the wall times mostly show fixed overhead. The chunk counts are the useful part.
+
+## Access control
+
+Documents carry ACLs of principals (`public`, `user:<id>`, `group:<id>`). The caller's principals come from their API key (REST), `SCIRAG_API_KEY` (MCP) or `--user` (CLI). Filtering happens while candidates are generated and again at hydration, so the reranker and the LLM never see text the caller can't read. Unreadable documents are reported as *not found*.
+
+`python -m scirag.eval.run_acl_eval` runs the 34 queries in [`eval/enterprise_queries.jsonl`](../eval/enterprise_queries.jsonl) as each of the 6 users in [`data/enterprise/manifest.yaml`](../data/enterprise/manifest.yaml), and checks every returned chunk against ACLs recomputed from the manifest file (not read back from the database). The "without filter" column shows what the same queries would have exposed:
+
+<!-- acl:start -->
+6 users x 34 queries x 4 modes, top-10. Corpus: 48 documents (17 enterprise). Oracle = ACLs recomputed from the manifest file.
+
+| Mode | Hits checked | Unauthorized (filtered) | Unauthorized without filter | Target recall@10, allowed users (filtered / unfiltered) | Denied target shown (filtered / unfiltered) |
+|---|---:|---:|---:|---:|---:|
+| dense | 2040 | 0 (0.0%) | 906 (44.4%) | 1.000 / 1.000 | 0 / 98 of 98 |
+| sparse | 2040 | 0 (0.0%) | 606 (29.7%) | 1.000 / 1.000 | 0 / 98 of 98 |
+| hybrid | 2040 | 0 (0.0%) | 802 (39.3%) | 1.000 / 1.000 | 0 / 98 of 98 |
+| hybrid_rerank | 2040 | 0 (0.0%) | 738 (36.2%) | 1.000 / 1.000 | 0 / 98 of 98 |
+
+Reranker inputs checked: 10989, unauthorized: 0. LLM evidence passages checked: 540, unauthorized: 0.
+
+| Permission change on the live index | Before | After | Restored | Passed |
+|---|---|---|---|---|
+| document ACL revoke (finance loses compensation bands) | True | False | True | True |
+| group membership removal (bob leaves hr) | True | False | True | True |
+
+Filtering latency on the 44 arXiv golden questions (ms, p50 / p95, 3 interleaved repeats):
+
+| Mode | unfiltered | public | frank (5 groups) |
+|---|---:|---:|---:|
+| dense | 40.3 / 50.0 | 61.9 / 80.8 | 63.5 / 83.5 |
+| sparse | 18.2 / 31.7 | 19.0 / 27.7 | 20.1 / 27.6 |
+| hybrid | 58.9 / 78.7 | 86.1 / 107.0 | 86.9 / 104.3 |
+
+Source: `eval/results/acl_eval_2026-12-08.json`.
+<!-- acl:end -->
+
+Where the filtering cost comes from: the embedded Qdrant mode (the default, no server) applies payload filters in Python point by point, which accounts for the dense overhead above. On a Qdrant server with a keyword payload index on `acl` (`scripts/bench_server_filter.py`, same 853 points):
+
+<!-- server-filter:start -->
+Dense search p50 / p95, 44 queries x 3, HTTP included: unfiltered: 15.4 / 29.5 ms | public: 15.5 / 26.8 ms | frank (5 groups): 15.5 / 26.1 ms. Filtered results identical to the embedded mode: True. Source: `eval/results/server_filter_2026-12-08.json`.
+<!-- server-filter:end -->
+
+These are results on this test corpus and these queries. They show the filter works on this data; they don't prove no input could ever leak.
+
+**Regression check.** The original retrieval benchmark was rerun after the upgrade: once as an anonymous caller (public documents only), and once as a user in all 5 groups with the enterprise documents added as distractors.
+
+<!-- regression:start -->
+| Mode | Run | Recall@10 | MRR | nDCG@10 | Same top-10 as original | p50 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `dense` | original (797 chunks) | 0.489 | 0.315 | 0.317 | | 20 |
+| | after upgrade, anonymous caller (797 chunks) | 0.489 | 0.315 | 0.317 | 44/44 | 34 |
+| | + 17 enterprise docs, 5-group user (853 chunks) | 0.489 | 0.315 | 0.317 | 44/44 | 51 |
+| `sparse` | original (797 chunks) | 0.470 | 0.475 | 0.369 | | 5 |
+| | after upgrade, anonymous caller (797 chunks) | 0.470 | 0.475 | 0.369 | 44/44 | 13 |
+| | + 17 enterprise docs, 5-group user (853 chunks) | 0.470 | 0.475 | 0.371 | 20/44 | 14 |
+| `hybrid` | original (797 chunks) | 0.576 | 0.422 | 0.407 | | 24 |
+| | after upgrade, anonymous caller (797 chunks) | 0.576 | 0.422 | 0.407 | 44/44 | 45 |
+| | + 17 enterprise docs, 5-group user (853 chunks) | 0.580 | 0.417 | 0.409 | 24/44 | 67 |
+| `hybrid_rerank` | original (797 chunks) | 0.667 | 0.609 | 0.523 | | 2542 |
+| | after upgrade, anonymous caller (797 chunks) | 0.667 | 0.609 | 0.523 | 44/44 | 2734 |
+| | + 17 enterprise docs, 5-group user (853 chunks) | 0.667 | 0.609 | 0.523 | 42/44 | 2895 |
+
+Sources: `eval/results/ablation_2026-11-16.json`, `eval/results/ablation_2026-12-08_post_upgrade.json`, `eval/results/ablation_2026-12-08_acl_full_access_user.json`.
+<!-- regression:end -->
+
+Read the quality columns, not the latency column. These runs happened on different days, and the "after upgrade, anonymous" run overlapped with another CPU-heavy job, so their latencies can't be compared. The interleaved measurement in the access-control section above is the controlled comparison. In the third run some top-10 lists differ because the extra documents compete for slots and change BM25's corpus statistics (IDF); the metrics move by at most 0.006.
+
+## How the evaluation works
+
+- `eval/source/qa_set.golden.jsonl` holds 60 questions (45 answerable, 15 unanswerable) about 6 papers. The corpus adds 25 RAG/retrieval papers as distractors (`data/corpus.txt`).
+- `python -m scirag.eval.build_golden` re-labels each answerable question. It shows the LLM **all** chunks of the relevant papers, not only the ones our retriever finds, so the labels aren't biased toward our own system. The LLM picks 1–3 quotes (5–15 words) supporting the reference answer. A quote that isn't an exact substring is snapped to the most similar real window of the chunk it names, and kept only at ≥0.85 similarity, so every stored quote is verbatim source text. The output is `eval/golden.jsonl`, and every decision is logged in `eval/results/build_golden.log`.
+- `python -m scirag.eval.run_ablation` reports Recall@5/10, MRR and nDCG@10 per mode, with p50/p95 latency measured after a warm-up query. It also reports a paired bootstrap 95% CI (1,000 resamples over questions) for the Recall@10 difference.
+- `eval/golden_drafted.jsonl` holds 167 more questions over all 31 papers, split into dev and test before any retrieval run. They are machine-drafted and model-reviewed, not human-reviewed; [`docs/EVAL_SET.md`](EVAL_SET.md) describes how they were made and checked.
+- `python -m scirag.eval.compare_runs` compares two runs question by question, with paired bootstrap intervals (10,000 resamples).
+- `python scripts/calibrate_abstain.py --write-config` picks the abstention thresholds; `--split dev` and `--evaluate` keep calibration and testing apart.
+- `python -m scirag.eval.run_answer_eval` answers every question twice. Configuration A turns abstention and citation checking off; configuration B is the full system. An LLM judge labels each answer sentence as supported, unsupported or no-claim (rules in [`eval/judge_prompt.md`](../eval/judge_prompt.md)). Ten random judgments go to [`eval/results/judge_spotcheck.md`](../eval/results/judge_spotcheck.md) for manual checking.
+- `python -m scirag.eval.run_acl_eval` and `python -m scirag.eval.run_lifecycle_eval` produce the access-control and lifecycle tables (see their sections).
+- `python -m scirag.eval.report --docs` regenerates the tables above from `eval/results/*.json`.
+
+**Caveats.**
+- The original set is small: 60 questions, written for the original 6 papers. CIs are wide.
+- The same 60 questions were used to calibrate the abstention thresholds, to pick the per-paper cap setting, and to fix the weak-evidence behaviour. Treat the results as dev-set numbers, not a held-out test.
+- Quotes were picked by `gpt-4o-mini` and snapped to verbatim text automatically. A hand spot-check found most relevant, but some only loosely so. One question (g018) got no valid quote and is left out of the retrieval metrics.
+- The judge (`gpt-4o`) comes from the same vendor as the generator (`gpt-4o-mini`).

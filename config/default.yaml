@@ -24,7 +24,7 @@ reranker:
   max_length: 512                   # tokens per (query, passage) pair; the rest is cut off
   add_context: false                # put title and section in front of the passage
   split_long: false                 # score long chunks as two halves, keep the better score
-  # Tested alternative (README, "Tested alternative"): candidates 20, add_context true, split_long true.
+  # Tested alternative (docs/EXPERIMENTS.md, "Tested alternative"): candidates 20, add_context true, split_long true.
   # It changes the scores, so also set these under `abstain:` below (here they would be silently ignored):
   # aggregate mean_top3, threshold_low 0.0126, threshold_high 0.612, dense_threshold_low 0.6228,
   # dense_threshold_high 0.6988.

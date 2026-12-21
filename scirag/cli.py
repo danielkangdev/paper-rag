@@ -276,6 +276,18 @@ def cmd_serve(args) -> int:
     return 0
 
 
+def cmd_ui(args) -> int:
+    try:
+        from .ui.app import run
+    except ModuleNotFoundError as exc:
+        if exc.name != "gradio":
+            raise
+        print('the browser UI needs Gradio: pip install -e ".[ui]"', file=sys.stderr)
+        return 1
+    run(args.port)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):  # avoid UnicodeEncodeError on non-UTF-8 consoles
         if hasattr(stream, "reconfigure"):
@@ -363,6 +375,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stats", help="usage, feedback and index statistics").set_defaults(fn=cmd_stats)
 
     sub.add_parser("mcp", help="run the MCP server on stdio").set_defaults(fn=cmd_mcp)
+    pui = sub.add_parser("ui", help="open the browser UI (this machine only)")
+    pui.add_argument("--port", type=int, default=7860)
+    pui.set_defaults(fn=cmd_ui)
     pv = sub.add_parser("serve", help="run the FastAPI server")
     pv.add_argument("--host", default="127.0.0.1")
     pv.add_argument("--port", type=int, default=8000)

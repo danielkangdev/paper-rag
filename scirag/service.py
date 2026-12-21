@@ -261,6 +261,17 @@ def get_section(paper_id: str, section: str | int | None = None, *, who: Identit
             "page_start": row["page_start"], "version": row["version"], "text": row["text"]}
 
 
+def get_passage(chunk_id: str, *, who: Identity = ANONYMOUS) -> dict:
+    """One indexed passage and where it came from, if ``who`` may read its document."""
+    store = runtime.sqlite_store()
+    chunk = store.get_chunks([chunk_id], who.principals).get(chunk_id)
+    if chunk is None:
+        raise KeyError(f"unknown passage: {chunk_id}")
+    doc = _visible_doc_or_404(chunk["paper_id"], who)
+    return {**{k: chunk[k] for k in ("chunk_id", "paper_id", "title", "section", "page", "text", "source_url")},
+            "local_source": doc["pdf_path"]}
+
+
 # ---- feedback and usage ------------------------------------------------------------
 def submit_feedback(query_id: str, rating: int, *, reason: str | None = None, comment: str | None = None,
                     who: Identity = ANONYMOUS, interface: str = "python") -> dict:
