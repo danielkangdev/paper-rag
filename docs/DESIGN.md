@@ -2,7 +2,7 @@
 
 This document covers the parts added on top of the retrieval/QA core: how documents
 are versioned and kept consistent across two stores, how access control is enforced,
-and how feedback and usage are captured. Measured results are in the README; every
+and how feedback and usage are captured. Measured results are in [EXPERIMENTS.md](EXPERIMENTS.md); every
 number there comes from `eval/results/*.json`.
 
 ## 1. Data model
@@ -160,3 +160,37 @@ PDF (academic section heuristics, page numbers), Markdown (front matter for
 headings), meeting notes JSON (one section per agenda topic plus attendees and action
 items), chat JSON (one section per channel-day). All formats share one chunker and one
 data model; non-PDF citations omit the page: `[Title, §Section]`.
+
+## 6. Retrieval and QA decisions
+
+**Hybrid retrieval.** Dense embeddings handle paraphrase ("when to retrieve" ≈ "on-demand retrieval"). BM25 handles exact tokens such as `IsRel`, `RAG-Token` and dataset names, which small embedding models blur. Neither alone wins on every question type, as the [ablation table](EXPERIMENTS.md#retrieval-ablation) shows.
+
+**RRF instead of score blending.** Cosine similarity and bm25 live on incomparable scales, and any weighted sum needs tuning per corpus. Reciprocal Rank Fusion (k=60) uses only ranks, has one robust parameter, and lets either side drop out cleanly when it fails. A tuned weighted sum of normalized scores was tested in December 2026 and gave no gain worth keeping on the dev questions.
+
+**Cross-encoder rerank.** The bi-encoder and BM25 are fast but shallow. A cross-encoder reads the query and passage together and re-scores the top 30 fused candidates. The default is `cross-encoder/ms-marco-MiniLM-L-6-v2`: `BAAI/bge-reranker-base` was clearly slower on this laptop's CPU, so MiniLM was chosen. The larger model can still be selected in `config/default.yaml`. MiniLM's sigmoid score is also the best signal we have for "is any of this actually relevant?", which drives abstention. (`bge-reranker-base` gave a high score to a flattened numeric table for "latest NVIDIA stock price"; MiniLM did not.)
+
+**Abstention before generation.** If the top reranker score is below a threshold calibrated on the golden set (`scripts/calibrate_abstain.py`), the system refuses without calling the LLM. The refusal is then deterministic, and the call is never paid for. It does not depend on the LLM choosing to decline. With `gpt-4o-mini` and this prompt the model also declined by itself, so the measured gain here is cost and latency, not accuracy (see [the comparison](EXPERIMENTS.md#answer-quality-baseline-vs-full-system)). A middle "weak evidence" band still answers but returns `confidence: "low"`. An earlier version told the model in the prompt that the evidence was weak, and that made it refuse answerable questions (see [the first-run note](EXPERIMENTS.md#answer-quality-baseline-vs-full-system)). Leave-one-out numbers are reported next to the in-sample ones, because the thresholds are tuned on the same questions.
+
+**Degradation over failure.** Each dependency has a fallback, and the response's `degraded` field says which one was used. Each fallback has a fault-injection test in `tests/test_fault_injection.py`:
+
+| Failure | Behaviour | `degraded` |
+| --- | --- | --- |
+| Qdrant down | FTS5 only | `vector_store_unavailable` |
+| Embedding model fails to load | FTS5 only | `embedding_unavailable` |
+| FTS5 rejects the query | retry with sanitized barewords; if that fails too, dense only | `sparse_query_retried` / `sparse_unavailable` |
+| Reranker fails | keep RRF order | `rerank_unavailable` |
+| LLM timeout / error (2 retries) | return top passages with citations | `llm_unavailable` |
+| Both retrievers return nothing | refuse | `no_results` |
+| Embedding/Qdrant fails during an update | keep serving the previous version | `status: pending` + `embedding_unavailable` / `vector_store_unavailable` |
+| Old vectors can't be cleaned up | new version served; stale points dropped at hydration | `stale_vectors_pending_cleanup` |
+| Qdrant ACL payload can't be updated | SQLite ACL still enforced | `acl_payload_stale` |
+| Query log write fails | request still succeeds | counted in `scirag_log_errors_total` |
+
+## 7. Future work
+
+- Human review of the drafted questions by more than one annotator, and a larger set of unanswerable ones.
+- Better PDF parsing (layout models) for tables, equations and two-column edge cases; appendices whose headings don't say "Appendix" are currently dropped together with the references.
+- Query rewriting / multi-hop retrieval for comparison questions that span several papers.
+- An async ingest queue, and a streaming `/ask` endpoint.
+- Connectors that pull from document and chat systems on a schedule (the lifecycle already handles change detection), and SSO-backed identity in place of static API keys.
+- An outbox or per-document checksums so `reconcile` doesn't scan every vector at large scale.

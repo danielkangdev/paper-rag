@@ -1,8 +1,8 @@
-"""Markdown rendering of eval results, and README table injection.
+"""Markdown rendering of eval results, and table injection into docs/EXPERIMENTS.md.
 
-    python -m scirag.eval.report --readme   # refresh the README tables from the latest JSON
+    python -m scirag.eval.report --docs   # refresh its tables from the latest JSON
 
-Every number in the README comes from eval/results/*.json via this module.
+Every number in those tables comes from eval/results/*.json via this module.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 from ..config import PROJECT_ROOT
 
 RESULTS_DIR = PROJECT_ROOT / "eval" / "results"
-README = PROJECT_ROOT / "README.md"
+EXPERIMENTS = PROJECT_ROOT / "docs" / "EXPERIMENTS.md"
 
 
 def _pct(x: float | None) -> str:
@@ -98,8 +98,8 @@ def _inject(text: str, marker: str, body: str) -> str:
     return pattern.sub(lambda _m: f"{start}\n{body}\n{end}", text)
 
 
-def update_readme() -> None:
-    text = README.read_text(encoding="utf-8")
+def update_docs() -> None:
+    text = EXPERIMENTS.read_text(encoding="utf-8")
     abl = latest("ablation")
     if abl:
         text = _inject(text, "ablation", ablation_table(abl[0]))
@@ -153,7 +153,7 @@ def update_readme() -> None:
     neg = abstain_update_table()
     if neg:
         text = _inject(text, "abstain-update", neg)
-    README.write_text(text, encoding="utf-8")
+    EXPERIMENTS.write_text(text, encoding="utf-8", newline="\n")
 
 
 def _load(name: str) -> dict | None:
@@ -275,11 +275,11 @@ def calibration_summary(cal: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--readme", action="store_true")
+    ap.add_argument("--docs", action="store_true")
     args = ap.parse_args(argv)
-    if args.readme:
-        update_readme()
-        print(f"updated {README}")
+    if args.docs:
+        update_docs()
+        print(f"updated {EXPERIMENTS}")
     return 0
 
 

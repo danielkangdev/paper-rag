@@ -2,7 +2,7 @@
 
 ``CrossEncoderReranker`` wraps a sentence-transformers CrossEncoder (default
 ``cross-encoder/ms-marco-MiniLM-L-6-v2``; ``BAAI/bge-reranker-base`` also works
-but was ~15x slower on CPU) and returns sigmoid scores in [0, 1].
+but was clearly slower on a laptop CPU) and returns sigmoid scores in [0, 1].
 ``LexicalReranker`` is a dependency-free fake for tests/CI.
 
 ``passage_inputs`` decides what the model reads for one chunk. By default that is the passage
