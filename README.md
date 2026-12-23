@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/danielkangdev/paper-rag/releases"><img alt="Release" src="https://img.shields.io/github/v/release/danielkangdev/paper-rag"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <img alt="Python 3.10 or newer" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white">
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-REST-009688?logo=fastapi&logoColor=white">

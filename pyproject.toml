@@ -1,6 +1,6 @@
 [project]
 name = "scirag"
-version = "0.1.0"
+version = "0.2.0"
 description = "Hybrid-retrieval RAG over arXiv papers with grounded citations, abstention, and graceful degradation"
 license = { text = "MIT" }
 readme = "README.md"
