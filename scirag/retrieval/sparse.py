@@ -19,13 +19,21 @@ _STOPWORDS = frozenset(
     "a an and are as at be by can could did do does for from how in into is it its of on or "
     "should that the their this to was were what when where which who why with would".split()
 )
+_SEPARATOR_RE = re.compile(r"[\s/\\,;:|()\[\]{}<>=+&!?–—…]+")
 _FTS_KEYWORDS = frozenset({"and", "or", "not", "near"})
 
 
 def build_match_query(query: str) -> str:
+    """OR of quoted terms, split so that FTS5 sees the same tokens as in the indexed text.
+
+    ``.``, ``@`` and ``-`` stay inside a term: FTS5 reads "GPT-3.5" as the phrase
+    ``gpt 3 5``, which is how the passage was indexed. Separators such as ``/`` and
+    ``,`` start a new term. Deleting them instead would give "GPT-35" and
+    "precisionrecall", which match nothing.
+    """
     terms = []
-    for raw in query.split():
-        term = re.sub(r"[^\w\-]", "", raw).strip("-_")
+    for raw in _SEPARATOR_RE.split(query):
+        term = re.sub(r"[^\w\-.@]", "", raw).strip("-_.@")
         if term and term.lower() not in _STOPWORDS:
             terms.append('"' + term.replace('"', "") + '"')
     return " OR ".join(dict.fromkeys(terms))
