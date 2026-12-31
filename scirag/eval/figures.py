@@ -5,7 +5,7 @@
 
 Measured values are read from eval/results/*.json, so none of them is typed by hand. The
 colors mean the same everywhere, also in the browser UI: yellow is evidence that was
-found, black is text the reader may not see, blue is a permission check.
+found, pink is a refusal or text the reader may not see, blue is a permission check.
 """
 
 from __future__ import annotations
@@ -24,12 +24,12 @@ WIDTH = 820  # GitHub shows a README about this wide, so text keeps its size
 SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 SERIF = "Charter,'Bitstream Charter',Georgia,Cambria,'Times New Roman',serif"
 THEMES = {
-    "light": {"bg": "#ffffff", "ink": "#17181c", "soft": "#5c606b", "line": "#d4d7dd", "desk": "#eceef2",
-              "page": "#ffffff", "print": "#c9cdd5",
-              "mark": "#ffdd33", "on_mark": "#17181c", "mark_print": "#a58a0c", "bar": "#17181c", "blue": "#2447c8"},
-    "dark": {"bg": "#0d1117", "ink": "#eef0f4", "soft": "#a3a9b6", "line": "#363d49", "desk": "#1a202a",
-             "page": "#252c38", "print": "#4a5364",
-             "mark": "#ffdd33", "on_mark": "#17181c", "mark_print": "#a58a0c", "bar": "#dfe3ea", "blue": "#8aa4ff"},
+    "light": {"bg": "#ffffff", "ink": "#1b2550", "soft": "#5a648a", "line": "#cdd5ea", "desk": "#e7edfb",
+              "page": "#ffffff", "print": "#c5cfe8", "mark": "#ffd93b", "on_mark": "#1b2550", "mark_print": "#a5860f",
+              "no": "#ff86a5", "blue": "#2f5fe0"},
+    "dark": {"bg": "#0d1117", "ink": "#e9edfb", "soft": "#a4aece", "line": "#35405e", "desk": "#161f36",
+             "page": "#222d4a", "print": "#46547c", "mark": "#ffd93b", "on_mark": "#1b2550", "mark_print": "#a5860f",
+             "no": "#ff86a5", "blue": "#8aa9ff"},
 }
 
 
@@ -148,7 +148,7 @@ def permissions(theme: str) -> str:
             hit = allowed and i in (4, 5)
             if hit:
                 g.rect(x + 34, 107 + i * 18, w + 4, 14, "mark")
-            g.rect(x + 36, 110 + i * 18, w, 8 if allowed else 11, "mark_print" if hit else "print" if allowed else "bar")
+            g.rect(x + 36, 110 + i * 18, w, 8 if allowed else 11, "mark_print" if hit else "print" if allowed else "no")
         g.text(x, 316, "gets the answer, with its source" if allowed else "gets no answer, and is not", 13)
         if not allowed:
             g.text(x, 334, "told that the file exists", 13)
@@ -159,7 +159,7 @@ def permissions(theme: str) -> str:
         # Scattered in a fixed order: which result was which does not matter here, only how many.
         dark = set(sorted(range(total), key=lambda i: hashlib.sha256(str(i).encode()).digest())[:n])
         for i in range(total):
-            g.rect(x + i % cols * pitch * 0.9, 76 + i // cols * pitch * 1.5, size, size * 1.6, "bar" if i in dark else "print")
+            g.rect(x + i % cols * pitch * 0.9, 76 + i // cols * pitch * 1.5, size, size * 1.6, "no" if i in dark else "print")
         g.text(x, 316, f"{off if n else on:,} of {d['leaks_of']:,} results", 14, weight=700)
         g.text(x, 334, "were not theirs to read", 13, "soft")
     g.text(804, 30, f"The test: 6 people, 34 questions, 4 kinds of search. A square is {per} results.", 12.5, "soft", anchor="end")
@@ -170,7 +170,7 @@ def refusals(theme: str) -> str:
     rows = results_data()["refused"]
     g = Svg(226, theme, "How many unanswerable questions are refused before the language model is called")
     g.text(16, 30, "Questions the documents cannot answer", 20, weight=700, serif=True)
-    g.rect(16, 46, 22, 9, "bar")
+    g.rect(16, 46, 22, 9, "no")
     g.text(44, 55, "refused", 13, "soft")
     g.rect(108, 46, 22, 9, "bg", "soft")
     g.text(136, 55, "let through to the language model", 13, "soft")
@@ -179,7 +179,7 @@ def refusals(theme: str) -> str:
         g.text(16, y + 12, kind, 14, weight=700)
         g.text(16, y + 30, how, 13, "soft")
         for j in range(total):
-            g.rect(176 + j * 28, y + 4, 22, 24, "bar" if j < k else "bg", None if j < k else "soft")
+            g.rect(176 + j * 28, y + 4, 22, 24, "no" if j < k else "bg", None if j < k else "soft")
         g.text(804, y + 22, f"{k} of {total}", 16, weight=700, anchor="end")
     return g.render()
 
@@ -244,8 +244,8 @@ def ask(theme: str) -> str:
     g.text(326, m - 9, "yes", 12.5, "soft", anchor="middle")
     g.line((196, y + 54), (196, 322), (212, 322), arrow=True)
     g.text(204, 298, "no", 12.5, "soft")
-    g.rect(216, 308, 262, 28, "bar")
-    g.text(347, 327, "Refuse, and never call the LLM", 13.5, "bg", 700, "middle")
+    g.rect(216, 308, 262, 28, "no")
+    g.text(347, 327, "Refuse, and never call the LLM", 13.5, "on_mark", 700, "middle")
     return g.render()
 
 
