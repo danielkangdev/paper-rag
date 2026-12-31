@@ -1,42 +1,58 @@
-<h1 align="center">Paper RAG</h1>
+# Paper RAG
 
-<p align="center"><b>Question answering over research papers and internal documents that cites the page, and refuses when it finds no evidence.</b></p>
+**Question answering over research papers and internal documents that cites the page, and refuses when it finds no evidence.**
 
-<p align="center">
-  <a href="https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/danielkangdev/paper-rag/releases"><img alt="Release" src="https://img.shields.io/github/v/release/danielkangdev/paper-rag"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
-  <img alt="Python 3.10 or newer" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white">
-  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-REST-009688?logo=fastapi&logoColor=white">
-  <img alt="MCP: 9 tools" src="https://img.shields.io/badge/MCP-9%20tools-6E56CF">
-  <img alt="Qdrant" src="https://img.shields.io/badge/Qdrant-vector%20search-DC244C?logo=qdrant&logoColor=white">
-  <img alt="SQLite FTS5" src="https://img.shields.io/badge/SQLite-FTS5-003B57?logo=sqlite&logoColor=white">
-</p>
+[![ci](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/danielkangdev/paper-rag?color=17181c)](https://github.com/danielkangdev/paper-rag/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-17181c)](LICENSE)
 
-<p align="center"><a href="#demo">Demo</a> · <a href="#results">Results</a> · <a href="#how-it-works">How it works</a> · <a href="#quick-start">Quick start</a> · <a href="docs/DESIGN.md">Design</a> · <a href="docs/EXPERIMENTS.md">Experiments</a> · <a href="docs/REFERENCE.md">Reference</a></p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/cited-dark.svg">
+  <img alt="Question: How does Self-RAG decide when to retrieve? Answer: If the probability of generating the Retrieve = Yes token exceeds a designated threshold, retrieval is activated. The citation leads to the marked passage on page 6 of the paper." src="docs/img/cited-light.svg">
+</picture>
 
-## Demo
+It runs on your machine with SQLite and Qdrant, and you can use it in the browser, in the terminal, over REST or from an agent through MCP (9 tools).
+
+[Quick start](#quick-start) | [Design](docs/DESIGN.md) | [Experiments](docs/EXPERIMENTS.md) | [Reference](docs/REFERENCE.md)
+
+## In the browser
 
 [![Browser recording: an answer about Self-RAG, and a click on its citation opens the PDF page with the passage marked; a weather question is refused; then alice asks for the L5 salary band and gets no answer, while carol gets it with its source](docs/img/demo.gif)](docs/img/demo.mp4)
 
-*Click a citation and the page opens with the passage marked. Then two people ask the same salary question: alice in engineering gets no answer, carol in finance does. Real answers with the waits cut; the company and its data are fictional. The page shown is from [Self-RAG](https://arxiv.org/abs/2310.11511) (Asai et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), with highlighting added.*
+*Real answers with the waits cut. The company and its data are fictional. The page shown is from [Self-RAG](https://arxiv.org/abs/2310.11511) (Asai et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), with highlighting added.*
 
-## Results
+## The same question, two people
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/results-dark.svg">
-  <img alt="Evidence found in the top ten: keyword search 47.0%, vector search 48.9%, both 57.6%, both with the reranker 66.7%. Median search time: 5, 20, 24 and 2,542 ms. Search results the person may not read, out of 8,160: 3,052 with the filter off, 0 with it on. Unanswerable questions refused: 13 of 15 by vector similarity, 15 of 15 by the reranker, and 10 of 19 on a harder set." src="docs/img/results-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/permissions-dark.svg">
+  <img alt="Alice in engineering asks for the L5 salary band, gets no answer and is not told that the file exists. Carol in finance gets the answer with its source. In the test, 3,052 of 8,160 search results were not theirs to read with the permission filter off, and 0 with it on." src="docs/img/permissions-light.svg">
 </picture>
 
-- **Search.** Adding keyword search and a reranker finds more of the evidence than vector search alone, at about 2.5 s per query on a laptop CPU.
-- **Permissions.** 6 users ran 34 queries in 4 search modes, and nothing they may not read came back.
-- **Refusals.** The limit works on questions that are far off topic. On harder ones, about real methods the papers do not explain, it stops about half, and it also refuses 6 of 81 questions it should answer. The first set is the one the limit was tuned on.
+Permissions are checked during the search and once more before any text is used. Text a person may not read never reaches the reranker, the LLM or the answer.
+
+## What the search finds
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/found-dark.svg">
+  <img alt="Share of the evidence in the top ten, on average over 44 questions: keyword search 47.0%, vector search 48.9%, both 57.6%, both with the reranker 66.7%. Median search time: 5, 20, 24 and 2,542 ms." src="docs/img/found-light.svg">
+</picture>
+
+Adding keyword search and a reranker finds more of the evidence than vector search alone, at about 2.5 s per query on a laptop CPU. The 44 questions are about 31 papers.
+
+## When it should say no
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/refusals-dark.svg">
+  <img alt="Unanswerable questions refused before the language model is called. Far off topic: 13 of 15 by vector similarity, 15 of 15 by the reranker. Close to the topic: 10 of 19 by the reranker." src="docs/img/refusals-light.svg">
+</picture>
+
+The limit works on questions that are far off topic, which is also the set it was tuned on. On harder ones, about real methods the papers do not explain, it stops about half, and it also refuses 6 of 81 questions it should answer.
 
 These are small tests. The method, all tables, confidence intervals and what did not work are in [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
 
 ## How it works
 
-**Asking a question.** Yellow marks where permissions are checked. Text a person may not read never reaches the reranker, the LLM or the answer.
+**Asking a question.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/ask-dark.svg">
