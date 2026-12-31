@@ -1,10 +1,25 @@
+<div align="center">
+
+<img alt="" src="docs/img/logo.svg" width="72">
+
 # Paper RAG
 
 **Question answering over research papers and internal documents that cites the page, and refuses when it finds no evidence.**
 
 [![ci](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/danielkangdev/paper-rag/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/danielkangdev/paper-rag?color=17181c)](https://github.com/danielkangdev/paper-rag/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-17181c)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/danielkangdev/paper-rag)](https://github.com/danielkangdev/paper-rag/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[![Python 3.10 or newer](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+![FastAPI](https://img.shields.io/badge/FastAPI-REST-009688?logo=fastapi&logoColor=white)
+![MCP: 9 tools](https://img.shields.io/badge/MCP-9%20tools-6E56CF)
+![Qdrant](https://img.shields.io/badge/Qdrant-vector%20search-DC244C?logo=qdrant&logoColor=white)
+![SQLite FTS5](https://img.shields.io/badge/SQLite-FTS5-003B57?logo=sqlite&logoColor=white)
+[![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
+
+[Quick start](#quick-start) | [Design](docs/DESIGN.md) | [Experiments](docs/EXPERIMENTS.md) | [Reference](docs/REFERENCE.md)
+
+</div>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/cited-dark.svg">
@@ -13,13 +28,23 @@
 
 It runs on your machine with SQLite and Qdrant, and you can use it in the browser, in the terminal, over REST or from an agent through MCP (9 tools).
 
-[Quick start](#quick-start) | [Design](docs/DESIGN.md) | [Experiments](docs/EXPERIMENTS.md) | [Reference](docs/REFERENCE.md)
-
 ## In the browser
 
 [![Browser recording: an answer about Self-RAG, and a click on its citation opens the PDF page with the passage marked; a weather question is refused; then alice asks for the L5 salary band and gets no answer, while carol gets it with its source](docs/img/demo.gif)](docs/img/demo.mp4)
 
 *Real answers with the waits cut. The company and its data are fictional. The page shown is from [Self-RAG](https://arxiv.org/abs/2310.11511) (Asai et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), with highlighting added.*
+
+## Features
+
+| Feature | What you get |
+| --- | --- |
+| **Cited&nbsp;answers** | Every citation opens its source with the passage marked, for a PDF on the right page. |
+| **Permissions** | People and groups per document, checked inside the search. A forbidden file looks like it does not exist. |
+| **Refusals** | Too little evidence means no answer, and the language model is not called. |
+| **Hybrid&nbsp;search** | Keyword and vector search together, then a reranker. |
+| **Updates** | Unchanged files are skipped, and a new version replaces the old one only when it is complete. |
+| **Fallbacks** | If the vector store, the reranker or the language model fails, you still get what the rest can find. |
+| **Interfaces** | Browser, terminal, REST API and MCP server for agents. |
 
 ## The same question, two people
 
@@ -90,7 +115,12 @@ scirag ask "How does Self-RAG decide when to retrieve?"
 scirag search "L5 salary band" --user alice       # exactly what alice can see
 ```
 
-Docker, the REST API, MCP and all commands are in [docs/REFERENCE.md](docs/REFERENCE.md).
+## Documentation
+
+- [Design](docs/DESIGN.md): versions, permissions and the choices behind the search
+- [Experiments](docs/EXPERIMENTS.md): every result table, and what did not work
+- [Question sets](docs/EVAL_SET.md): where the test questions come from
+- [Reference](docs/REFERENCE.md): setup, commands, Docker, the REST API and MCP
 
 ## Limits
 
