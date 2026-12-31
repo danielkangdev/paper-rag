@@ -92,6 +92,7 @@ def test_answer_citations_are_numbered_by_appearance_and_open_their_chunk():
     assert out.count('class="cite" data-chunk="c3" aria-label="Open source 1"') == 2
     assert out.count('class="cite" data-chunk="c1" aria-label="Open source 2"') == 1
     assert "[E" not in out and "p.2" in out and "p.None" not in out
+    assert "First " in out and "</button>&NoBreak;. Second" in out  # the period stays on the line of its number
 
 
 def test_document_and_model_text_is_escaped():

@@ -31,7 +31,7 @@ def _where(section: str, page: int | None) -> str:
 
 def _cite_button(n: int, chunk_id: str) -> str:
     return (f'<button type="button" class="cite" data-chunk="{escape(chunk_id)}" '
-            f'aria-label="Open source {n}">{n}</button>')
+            f'aria-label="Open source {n}">{n}</button>&NoBreak;')  # keeps "." with the number
 
 
 def _card(n: int, item: dict, text: str = "") -> str:
@@ -55,7 +55,7 @@ def answer_html(res: dict, who: Identity) -> str:
     """An answer whose ``[E2]`` tags are buttons numbered in order of appearance."""
     if res["abstained"]:
         note = '<p class="hint">Refused before the language model was called.</p>'
-        return _shell(who, "No answer", "refused", _paragraphs(escape(res["answer"])) + note)
+        return _shell(who, "No answer", "refused", f'<div class="refusal">{_paragraphs(escape(res["answer"]))}</div>{note}')
 
     cites = res["citations"]
     number = {c["tag"]: i for i, c in enumerate(cites, 1)}
